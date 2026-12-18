@@ -12,7 +12,8 @@ import zipfile
 
 
 ROOT = Path(__file__).resolve().parents[1]
-TARGET = ROOT / 'museai2bot-v2'
+PACKAGE_PATHS = ('bin', 'connector', 'docs', 'hooks', 'tests', 'deploy.py', 'DEPLOY.md',
+                 'Muse一键部署提示词.txt', 'shared-notes.template.md')
 SOURCE = re.compile(r'(?:shared-notes\.template\.md|deploy\.py|DEPLOY\.md|Muse一键部署提示词\.txt|(?:bin|hooks|tests|docs|connector)/[a-zA-Z0-9_-]+\.(?:py|sh|yaml|md|json|txt))')
 FORBIDDEN = re.compile(r'\d{6,}:[\w-]{25,}|hsurr:[\w-]{10,}|-----BEGIN .*PRIVATE KEY|(?:gh[pousr]_|github_pat_)\w{20,}|"(?:code_hash|bound_at|chat_id|from_id)"\s*:\s*"?\d{7,}')
 
@@ -41,7 +42,7 @@ def build_patch(path, digest):
                     or relative.lower() in seen or stat.S_ISLNK(member.external_attr >> 16)):
                 raise ValueError('Unexpected ZIP entry')
             seen.add(relative.lower())
-            target = TARGET / relative
+            target = ROOT / relative
             if target.resolve() != target or not target.resolve().is_relative_to(ROOT):
                 raise ValueError('Refusing linked destination')
             new = archive.read(member).decode('utf-8').replace('\r\n', '\n')
@@ -56,12 +57,12 @@ def build_patch(path, digest):
                 raise ValueError(f'Check final newline in {relative}')
             patches.extend(difflib.unified_diff(old.splitlines(True), new.splitlines(True),
                           'a/' + name if target.exists() else '/dev/null', 'b/' + name))
-    previous = {p.decode().split('/', 1)[1].lower() for p in
-                git('ls-files', '-z', '--', TARGET.name).split(b'\0') if p}
+    previous = {p.decode().lower() for p in
+                git('ls-files', '-z', '--', *PACKAGE_PATHS).split(b'\0') if p}
     missing = previous - seen
     # v2.3 renamed queue.py so Python can import its own queue module.
     if missing == {'bin/queue.py'} and 'bin/bridge_queue.py' in seen:
-        legacy = TARGET / 'bin' / 'queue.py'
+        legacy = ROOT / 'bin' / 'queue.py'
         patches.extend(difflib.unified_diff(legacy.read_text(encoding='utf-8').splitlines(True),
                        [], 'a/' + legacy.relative_to(ROOT).as_posix(), '/dev/null'))
     elif missing:
@@ -75,7 +76,7 @@ if __name__ == '__main__':
     cli.add_argument('sha256')
     cli.add_argument('--apply', action='store_true')
     args = cli.parse_args()
-    if git('branch', '--show-current') != b'dev' or git('status', '--porcelain', '--', TARGET.name):
+    if git('branch', '--show-current') != b'dev' or git('status', '--porcelain', '--', *PACKAGE_PATHS):
         cli.error('Switch to dev and commit pending bridge changes first')
     patch = build_patch(args.archive, args.sha256)
     if patch:

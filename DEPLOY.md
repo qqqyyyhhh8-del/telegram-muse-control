@@ -4,7 +4,7 @@
 
 把下面这段发给 Muse 主聊天即可。Muse 会从 `main` 拉取 Python 和 Shell 源码，直接运行，无需预先构建或上传 ZIP。
 
-> 帮我部署 GitHub 上的项目 https://github.com/qqqyyyhhh8-del/telegram-muse-control 到你自己的云电脑。按 main 分支的 museai2bot-v2/DEPLOY.md 执行，只安装这个目录的版本。把我当新手，先检查已有配置，保留原有数据，能自己做的直接做。需要我动手时，一次只教一步，给我能点的链接或能复制的命令，告诉我点哪里、看到什么算成功。等我操作后检查结果，再继续。没有 Bot 就带我从 @BotFather 创建，Token 只填安全授权框。带我完成配对，直到我在 Telegram 收到你的实际回复。私聊跑通后，再问我要不要开群聊和 Bot 互聊。
+> 帮我部署 GitHub 上的项目 https://github.com/qqqyyyhhh8-del/telegram-muse-control 到你自己的云电脑。找到 main 分支的 DEPLOY.md，在它所在的目录按说明安装，跳过 upstream。把我当新手，先检查已有配置，保留原有数据，能自己做的直接做。需要我动手时，一次只教一步，给我能点的链接或能复制的命令，告诉我点哪里、看到什么算成功。等我操作后检查结果，再继续。没有 Bot 就带我从 @BotFather 创建，Token 只填安全授权框。带我完成配对，直到我在 Telegram 收到你的实际回复。私聊跑通后，再问我要不要开群聊和 Bot 互聊。
 
 ## 使用已有的 ZIP 部署
 
@@ -41,7 +41,7 @@
 
 ## 给 Muse 的操作说明
 
-在当前用户的独立 HOME 下操作。从 GitHub 部署时，用新的临时目录拉取一次 `main`，记录 `git rev-parse HEAD` 的结果。测试和安装使用这同一份代码。进入 `museai2bot-v2`，确认存在 `deploy.py` 和 `DEPLOY.md`。从 ZIP 部署时，进入解压后含这两个文件的目录即可。以下命令都在该目录执行。缺少文件时停止，勿启动仓库根目录的旧版轮询器。
+在当前用户的独立 HOME 下操作。从 GitHub 部署时，用新的临时目录普通克隆一次 `main`，记录 `git rev-parse HEAD` 的结果。测试和安装使用这同一份代码。在仓库根目录确认存在 `deploy.py` 和 `DEPLOY.md`。从 ZIP 部署时，进入解压后含这两个文件的目录即可。以下命令都在该目录执行。缺少文件时停止。跳过 `upstream/` 子模块，避免启动第二套轮询器。
 
 1. 读取 `hooks/` 的三个定义和脚本、`connector/CONNECTOR.md`，检查 `python3`、`bash`、`jq`、Muse 自定义连接器、安全凭证、事件 Hook 和主聊天通知能力。先运行 `python3 tests/run_tests.py`。失败时先排查，保留原部署。语音识别模型为可选项，勿自行下载。
 2. 查看现有 `custom.telegram`、已注册的 Hook 和正在运行的轮询器。复用本用户已连接的 Bot。新用户通过 Muse 原生安全凭证工具 `credentials.request_api_access` 注册 `custom.telegram`。使用 `provider=telegram`、`auth_scheme=api_key`、`placement=url_path_segment:/bot{}`、`api_hosts=["api.telegram.org"]`。用户从 @BotFather 的 `/newbot` 获取令牌，只在安全输入框填写。禁止让用户在聊天粘贴令牌，禁止写入文件、命令行、环境变量或日志。
@@ -118,3 +118,7 @@ python3 "$BIN/watchdog.py" --dry-run
 同一类故障持续存在时只唤醒一次。不同故障可独立告警。同次发现的多项异常合并提醒。某次巡检确认故障消失后静默解除，复发再提醒。通知明确失败时退避重试。平台返回成功但实际未投递、或唤醒后工作进程退出且未报告失败时，可能漏报。整个平台停机期间，内部巡检也不能运行。健康检查本身不保证模型可生成回复。告警记录在 `~/hooks/state/telegram-watchdog/incidents.json`，请勿删除以免重复告警。
 
 Telegram 官方说明见 [Bot-to-Bot Communication](https://core.telegram.org/bots/features#bot-to-bot-communication)。
+
+## 来源
+
+本项目基于 [ngapngap/telegram-muse-control 的 f27db4f 版本](https://github.com/ngapngap/telegram-muse-control/tree/f27db4fbffdb5f84a981a713a7e889408aceb895)，沿用了部分配置与实现。该版本未声明开源许可证。涉及上游内容的改编和再分发，请先向作者确认授权。

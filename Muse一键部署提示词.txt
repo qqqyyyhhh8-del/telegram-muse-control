@@ -1,0 +1,1 @@
+帮我部署 GitHub 上的项目 https://github.com/qqqyyyhhh8-del/telegram-muse-control 到你自己的云电脑。找到 main 分支的 DEPLOY.md，在它所在的目录按说明安装，跳过 upstream。把我当新手，先检查已有配置，保留原有数据，能自己做的直接做。需要我动手时，一次只教一步，给我能点的链接或能复制的命令，告诉我点哪里、看到什么算成功。等我操作后检查结果，再继续。没有 Bot 就带我从 @BotFather 创建，Token 只填安全授权框。带我完成配对，直到我在 Telegram 收到你的实际回复。私聊跑通后，再问我要不要开群聊和 Bot 互聊。
