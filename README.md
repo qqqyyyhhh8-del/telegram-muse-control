@@ -1,6 +1,14 @@
 # telegram-muse-control
 
-> **本分支的 v2.4 版** 见 [Muse 一键部署与群聊说明](museai2bot-v2/DEPLOY.md) 和 [可复制的部署提示词](museai2bot-v2/Muse一键部署提示词.txt)。包含五分钟静默巡检、故障去重、私聊、授权群聊和双 Bot 接话。只安装 `museai2bot-v2/`，不要同时启动下面的旧版轮询器。
+## Muse Telegram Bridge v2.4.2
+
+把下面这句话发给 Muse，就能从 GitHub 源码安装或升级，无需上传 ZIP。
+
+> 帮我部署 GitHub 上的项目 https://github.com/qqqyyyhhh8-del/telegram-muse-control 到你自己的云电脑。拉取 main 分支，只安装 museai2bot-v2 目录里的版本，按该目录的 DEPLOY.md 完成测试、安装或升级、Telegram 配对和三个事件 Hook 的注册与验收。保留已有配对、群设置、记忆、历史和队列。只用安全授权框接收 Bot Token。新群等我授权后再启用。完成后告诉我部署的提交号、实测结果和待验证项，并用我的 Bot 用户名举例说明怎么在群里 @ 它。
+
+[部署与群聊说明](museai2bot-v2/DEPLOY.md) · [纯文本提示词](museai2bot-v2/Muse一键部署提示词.txt)
+
+新版支持私聊、授权群聊中的原生 @ 提及、双 Bot 接话，以及每五分钟静默巡检和故障去重。下方是上游旧版说明，同一个 Bot 只运行一套轮询器。
 
 ## Upstream version
 

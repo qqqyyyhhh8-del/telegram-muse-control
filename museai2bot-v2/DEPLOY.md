@@ -1,16 +1,24 @@
 # Muse Telegram Bridge v2.4.2 安装与升级
 
-把整个 ZIP 上传给自己的 Muse，在主聊天发送这一句即可。
+## 直接从 GitHub 部署
+
+把下面这段发给 Muse 主聊天即可。Muse 会从 `main` 拉取 Python 和 Shell 源码，直接运行，无需预先构建或上传 ZIP。
+
+> 帮我部署 GitHub 上的项目 https://github.com/qqqyyyhhh8-del/telegram-muse-control 到你自己的云电脑。拉取 main 分支，只安装 museai2bot-v2 目录里的版本，按该目录的 DEPLOY.md 完成测试、安装或升级、Telegram 配对和三个事件 Hook 的注册与验收。保留已有配对、群设置、记忆、历史和队列。只用安全授权框接收 Bot Token。新群等我授权后再启用。完成后告诉我部署的提交号、实测结果和待验证项，并用我的 Bot 用户名举例说明怎么在群里 @ 它。
+
+## 使用已有的 ZIP 部署
+
+把整个 ZIP 上传给自己的 Muse，在主聊天发送下面这段。
 
 > 请按附件 DEPLOY.md 在你自己的云电脑安装或升级 Muse Telegram Bridge v2.4.2，执行到实测验收。保留我的配对、记忆、历史、设置和队列。用安全授权框连接我自己的 Bot，缺少授权或需要点配对链接时再叫我。群聊默认关闭，不替我给群里发消息。完成后告诉我哪些已经上线、哪些还没验证。
 
 ## 给 Muse 的操作说明
 
-在当前用户的独立 HOME 下操作。以下命令都从解压后含 `deploy.py` 的目录执行。若来源为 Git 仓库，进入 `museai2bot-v2`。仓库根目录的旧版和本包不能同时监听同一 Bot。
+在当前用户的独立 HOME 下操作。从 GitHub 部署时，用新的临时目录拉取一次 `main`，记录 `git rev-parse HEAD` 的结果。测试和安装使用这同一份代码。进入 `museai2bot-v2`，确认存在 `deploy.py` 和 `DEPLOY.md`。从 ZIP 部署时，进入解压后含这两个文件的目录即可。以下命令都在该目录执行。缺少文件时停止，勿启动仓库根目录的旧版轮询器。
 
 1. 读取 `hooks/` 的三个定义和脚本、`connector/CONNECTOR.md`，检查 `python3`、`bash`、`jq`、Muse 自定义连接器、安全凭证、事件 Hook 和主聊天通知能力。先运行 `python3 tests/run_tests.py`。失败时先排查，保留原部署。语音识别模型为可选项，勿自行下载。
 2. 查看现有 `custom.telegram`、已注册的 Hook 和正在运行的轮询器。复用本用户已连接的 Bot。新用户通过 Muse 原生安全凭证工具 `credentials.request_api_access` 注册 `custom.telegram`。使用 `provider=telegram`、`auth_scheme=api_key`、`placement=url_path_segment:/bot{}`、`api_hosts=["api.telegram.org"]`。用户从 @BotFather 的 `/newbot` 获取令牌，只在安全输入框填写。禁止让用户在聊天粘贴令牌，禁止写入文件、命令行、环境变量或日志。
-3. 从解压目录运行 `python3 bin/telegram.py getme` 和 `python3 bin/telegram.py webhook-info`。确认 getMe 成功、Bot 身份与原绑定相符、`has_url=false`。若有别的 Webhook、外部轮询器、不同 Bot 或无关同名连接器，保留原状，说明冲突并等待用户决定。勿调用 deleteWebhook，勿清空待收消息。首次接入如需域名批准，请展示原生审批框。
+3. 从源码目录运行 `python3 bin/telegram.py getme` 和 `python3 bin/telegram.py webhook-info`。确认 getMe 成功、Bot 身份与原绑定相符、`has_url=false`。若有别的 Webhook、外部轮询器、不同 Bot 或无关同名连接器，保留原状，说明冲突并等待用户决定。勿调用 deleteWebhook，勿清空待收消息。首次接入如需域名批准，请展示原生审批框。
 4. 升级前备份原 Hook 定义、脚本和连接器到用户自己的 HOME 私有目录，记下启用状态，先暂停此桥的旧 Hook 并等待在运行的收件和回复结束。绝不清空或分享状态文件。将 getMe 返回的 `result.username`（不含 @）赋给 shell 变量 `BOT`，再执行以下命令。`BOT` 只能是公开用户名。
 
 ```bash
