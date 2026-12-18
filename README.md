@@ -1,158 +1,41 @@
-# telegram-muse-control
+# museai2bot
 
-## Muse Telegram Bridge v2.4.2
+在 Muse 云电脑上运行自己的 Telegram Bot。支持私聊、群聊 @ 提及、双 Bot 接话和每五分钟一次的静默巡检。同一故障持续期间只提醒一次。
 
-把这段话发给 Muse。它会检查已有配置，需要你操作时再一步步带你完成。无需上传 ZIP。
+## 让 Muse 带你安装
 
-> 帮我部署 GitHub 上的项目 https://github.com/qqqyyyhhh8-del/telegram-muse-control 到你自己的云电脑。按 main 分支的 museai2bot-v2/DEPLOY.md 执行，只安装这个目录的版本。把我当新手，先检查已有配置，保留原有数据，能自己做的直接做。需要我动手时，一次只教一步，给我能点的链接或能复制的命令，告诉我点哪里、看到什么算成功。等我操作后检查结果，再继续。没有 Bot 就带我从 @BotFather 创建，Token 只填安全授权框。带我完成配对，直到我在 Telegram 收到你的实际回复。私聊跑通后，再问我要不要开群聊和 Bot 互聊。
+把下面这段发给 Muse 主聊天。已有部署可以用同一段话升级。
 
-[部署与群聊说明](museai2bot-v2/DEPLOY.md) · [纯文本提示词](museai2bot-v2/Muse一键部署提示词.txt)
+> 帮我部署 GitHub 上的项目 https://github.com/qqqyyyhhh8-del/telegram-muse-control 到你自己的云电脑。找到 main 分支的 DEPLOY.md，在它所在的目录按说明安装，跳过 upstream。把我当新手，先检查已有配置，保留原有数据，能自己做的直接做。需要我动手时，一次只教一步，给我能点的链接或能复制的命令，告诉我点哪里、看到什么算成功。等我操作后检查结果，再继续。没有 Bot 就带我从 @BotFather 创建，Token 只填安全授权框。带我完成配对，直到我在 Telegram 收到你的实际回复。私聊跑通后，再问我要不要开群聊和 Bot 互聊。
 
-新版支持私聊、授权群聊中的原生 @ 提及、双 Bot 接话，以及每五分钟静默巡检和故障去重。下方是上游旧版说明，同一个 Bot 只运行一套轮询器。
+[复制纯文本提示词](Muse一键部署提示词.txt) · [安装与群聊](DEPLOY.md) · [运行说明](docs/README.md) · [恢复与回滚](docs/RECOVERY.md)
 
-## Upstream version
+## 项目结构
 
-Control Muse entirely through a Telegram bot — no feature restrictions, in
-private chat and in groups. Muse reads your messages from the bot and replies
-on Telegram, in near-realtime.
-
-> This is a personal setup built on 2026-11-10. Hook design since
-> 2026-11-19 (see below); the listener + cron design it replaced is kept
-> as rollback. The helper is designed to run
-> inside Muse's own environment: it reads the bot token from Muse's registered
-> credential through a surrogate, so **no token ever appears in this repo**,
-> in arguments, or in logs. Do not paste a bot token into any file here.
-
-## How it works
-
-- **Bot**: `@YOUR_BOT_USERNAME` (Telegram Bot API, long-poll `getUpdates`).
-  No webhook is set — webhook and long-poll are mutually exclusive, and this
-  setup polls.
-- **Event hook `telegram-inbox`** (since 2026-11-19, current design): a Muse
-  hook runs `hooks/telegram-inbox.sh` every 30 seconds. The script long-polls
-  `updates --timeout 25` under `state/poll.lock`, filters with the group rule
-  below, queues qualifying messages to `~/hooks/state/telegram/inbox.jsonl`,
-  then advances the offset — and wakes a worker agent ONLY when a message was
-  queued. When idle it costs ~0 tokens. The worker (prompt in
-  `hooks/telegram-inbox-worker.md`) drains the inbox atomically, replies on
-  Telegram, and dedupes via `sent-ids.txt`.
-- **Why a hook, not a listener**: the previous always-on listener + 1-minute
-  cron burned ~500M tokens/day just staying alive (~3.5B tokens in 7 days,
-  plus the listener's own unrecorded burn). The hook costs ~0 when idle and
-  ~200k tokens per answered message (measured 2026-11-19).
-- **Runs inside Muse**: the hook is a Muse event hook, not a standalone
-  daemon — it only works in an environment with Muse's hook runtime.
-- **Single consumer + offset**: Telegram allows only one active `getUpdates`
-  consumer — concurrent callers collide with `409 Conflict`. All polling goes
-  through `state/poll.lock`. After handling every returned update, store
-  `max(update_id) + 1` with `set-offset`, even for ignored updates.
-
-## Setup — turn privacy OFF (required)
-
-The tag rule below only works if the bot actually receives every group
-message. By default Telegram bots run in privacy mode: they only see
-messages that mention them or are commands. Turn privacy OFF once, in
-BotFather:
-
-1. Open @BotFather on Telegram and send `/setprivacy`.
-2. Pick your bot from the list.
-3. Tap **Disable**.
-4. Remove the bot from each group, then add it back. This step is
-   required: a privacy change only takes effect for a bot after it is
-   removed and re-added to the group.
-5. Verify: run `getme`. `can_read_all_group_messages` must be `true`.
-   If it is still `false`, repeat step 4.
-
-With privacy OFF, the bot receives every group message — and the
-mention-only rule below decides which ones get a reply. Do NOT rely on
-Telegram's privacy mode to do the filtering: mentions were not arriving
-reliably even with privacy ON, which is why the rule lives on our side.
-
-## The group rule — reply only when tagged (mention-only)
-
-The bot receives every group message (privacy OFF), but replies only when
-the message is addressed to it. The check runs in two places — the hook
-script's filter and the worker's re-check before sending — so the rule holds
-even if one of them is bypassed. Reply to a group message only if ANY of these is
-true:
-
-- (a) its text contains `@YOUR_BOT_USERNAME` (an @mention), or
-- (b) it is a reply to one of the bot's own messages
-  (`reply_to_message.from.id == YOUR_BOT_ID`), or
-- (c) it is a command (its text starts with `/`).
-
-Otherwise ignore the message silently — do NOT reply — but still advance
-the update offset past it, so it is not delivered again. In the private
-DM the rule does not apply: the bot replies to every message there.
-
-In a forum supergroup, send the reply with `--thread-id` set to the
-incoming message's `message_thread_id`, so the reply lands in the same
-topic. (The General topic is thread `1`, which Telegram rejects on send —
-omit the flag there.)
-
-## Adding a new group
-
-1. Add the bot to the group.
-2. Find the group's chat id (it starts with `-100` for supergroups; a
-   plain negative number is missing that prefix).
-3. Add the chat id to `ALLOWED_CHATS` in `hooks/telegram-inbox.sh`, to the
-   worker prompt in `hooks/telegram-inbox-worker.md`, and to
-   `docs/POLLING.md`. Until then the bot sees the messages but
-   ignores them. The same mention-only rule applies automatically.
-
-## If Muse restarts
-
-The hook is re-run by the runtime every 30 seconds, so there is no
-long-running listener to die on a restart. If replies stop, check that
-the hook is still enabled and that its last run was silent with no
-error. Messages already queued in `inbox.jsonl` are picked up by the
-next wake — a stale `processing-*.jsonl` file older than 600 seconds is
-requeued automatically.
-
-**Rollback to the previous design.** Before 2026-11-19 the bridge ran
-on a realtime listener agent plus two crons. That setup is kept as the
-fallback: disable the hook, then re-enable the `telegram-poll-replies`
-(1 minute) and `telegram-listener-watchdog` (5 minutes) crons. The
-fallback cron reads the listener heartbeat (`state/heartbeat.txt`) and
-polls Telegram itself when it is older than 120 seconds; the watchdog
-spawns a new listener when it is older than 600 seconds. A spawned
-listener first checks the heartbeat itself: if it is less than 60
-seconds old, another listener is already alive and it exits at once, so
-two listeners can never poll at the same time (Telegram allows only one
-active `getUpdates` consumer).
-
-Verified by test on 2026-11-10: the live listener was stopped and the
-heartbeat backdated; the watchdog respawned it, and the new listener
-kept polling on its own afterwards. Verified 2026-11-19: a queued test
-message woke the worker, the reply was delivered, and the inbox was
-drained clean. If replies ever stop entirely, check the hook logs first —
-and if the hook is down, the rollback crons above are already answering
-within a minute.
-
-## Files
-
-| File | What it is |
+| 位置 | 用途 |
 | --- | --- |
-| `bin/telegram.py` | Bot API helper: `getme`, `updates [--timeout N]`, `send`, `send-photo`, `chat-member`, `chat-admins`, `webhook-info`, `get-offset`, `set-offset` |
-| `hooks/telegram-inbox.sh` | Hook script: polls `getUpdates`, filters with the group rule, queues to the inbox, wakes the worker only on real messages |
-| `hooks/telegram-inbox-worker.md` | Worker prompt: how the woken agent drains the inbox and replies |
-| `docs/CONNECTOR.md` | Connector doc: credential setup, commands, error recovery |
-| `docs/POLLING.md` | Polling runbook: hook design, worker, group rule, rollback |
-| `connector.yaml` | Muse custom-connector descriptor (`custom.telegram`) |
+| `deploy.py` | 准备连接器和三个事件 Hook，注册由 Muse 完成 |
+| `bin/` | Telegram 收发、配对、队列、群聊和巡检 |
+| `connector/`、`hooks/` | Muse 连接器配置和事件脚本 |
+| `tests/`、`tools/` | 离线测试和源码包校验 |
+| `upstream/` | 上游仓库的固定版本引用，仅供查阅 |
 
-## Setup notes (from the live install)
+## 本地验证
 
-- Groups: `YOUR_GROUP_NAME` (`YOUR_GROUP_ID`, forum; messages live in
-  the `Muse` topic, thread `YOUR_TOPIC_THREAD_ID`). More groups can be
-  added — see 'Adding a new group' above. A bot that is a group admin receives all
-  messages regardless of privacy mode — but only the group creator can
-  promote it, so this setup uses privacy OFF instead.
-- Privacy changes in BotFather only take effect for a bot after it is removed
-  from the group and re-added.
-- Verified 2026-11-10: a tagged group message got its reply in the topic;
-  an untagged one got no reply, by design. DM replies land in ~6 seconds.
-- Verified 2026-11-19: the hook design — a queued test message woke the
-  worker, the reply was delivered to the DM, and one wake cost ~202k
-  tokens. Idle polling costs ~0 tokens.
-- Video generation is not available for this account in its country/region —
-  the bot offers an image instead when asked for a video.
+使用 Python 3.12、Bash 和 jq，在 Linux 仓库根目录执行。测试使用临时 HOME 和模拟 Telegram 消息，无需提供 Bot Token。
+
+```bash
+python3 tests/run_tests.py
+```
+
+从已提交的代码生成仅包含部署文件的 ZIP 时，运行以下命令。
+
+```bash
+git archive --format=zip --prefix=Muse-Telegram-v2.4.2/ --output=Muse-Telegram-v2.4.2.zip HEAD -- bin connector docs hooks tests deploy.py DEPLOY.md Muse一键部署提示词.txt shared-notes.template.md
+```
+
+## 上游与授权
+
+本仓库 fork 自 [ngapngap/telegram-muse-control](https://github.com/ngapngap/telegram-muse-control)。`upstream/` 通过 Git 子模块引用[原始提交 f27db4f](https://github.com/ngapngap/telegram-muse-control/tree/f27db4fbffdb5f84a981a713a7e889408aceb895)。普通克隆即可安装和测试。需要对照原项目时再运行 `git submodule update --init -- upstream`。
+
+当前版本沿用了上游的连接器配置和部分实现。上述提交没有声明开源许可证。涉及上游内容的改编和再分发，请先向原作者确认授权。参见 [GitHub 的仓库许可说明](https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/customizing-your-repository/licensing-a-repository)。

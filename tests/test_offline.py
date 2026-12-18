@@ -52,7 +52,7 @@ class Mock:
 
 
 def setup(pairing):
-    d = tempfile.mkdtemp(prefix="museai2bot-v2-test-")
+    d = tempfile.mkdtemp(prefix="museai2bot-test-")
     poll.STATE = d
     poll.OFFSET_FILE = os.path.join(d, "offset")
     poll.PAIRING_FILE = os.path.join(d, "pairing.json")
