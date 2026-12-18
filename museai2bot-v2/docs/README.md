@@ -1,4 +1,8 @@
-# museai2bot v2
+# museai2bot v2.4
+
+See [deployment and group chat](../DEPLOY.md) for setup, three hook
+definitions, alarm delivery and the two-bot protocol. The private worker
+remains owner-only. Group text uses a separate queue and worker.
 
 Telegram private-chat bridge to Muse, running inside Muse's own cloud
 Linux VM. One bound owner, one bot, one getUpdates long-poller.
@@ -18,7 +22,7 @@ Linux VM. One bound owner, one bot, one getUpdates long-poller.
 - Pairing: unbound bot accepts only `/start <one-time code>` in a
   private chat. Code is 192-bit random, stored as SHA-256 hash,
   15-minute expiry, single use. Success locks from.id + chat.id;
-  later messages cannot rebind. Groups and strangers are ignored.
+  later messages cannot rebind. Only explicitly enabled groups can chat.
 - State in `~/hooks/state/telegram-inbox`: `offset`, `pairing.json`,
   `inbox.jsonl` (queue persisted before offset advances, deduped by
   update_id), `history.jsonl` (last 40 lines), `settings.json`,
@@ -64,7 +68,7 @@ Linux VM. One bound owner, one bot, one getUpdates long-poller.
 - `bin/telegram.py` helper, `bin/poll.py` poller, `bin/selfcheck.py`
 - `hooks/telegram-inbox.json` hook definition incl. worker prompt
 - `hooks/telegram-inbox.sh` hook wrapper script
-- `tests/test_offline.py` offline regression (16 tests)
+- `tests/run_tests.py` offline regression and integration tests
 - `docs/RECOVERY.md` self-check, recovery, rollback
 
 ## Verified

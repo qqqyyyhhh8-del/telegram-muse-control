@@ -52,19 +52,20 @@ def _valid(entry):
 def _read(state, name):
     entries, corrupt = [], []
     try:
-        for line in open(os.path.join(state, name), encoding="utf-8"):
-            if not line.strip():
-                continue
-            try:
-                entry = json.loads(line)
-            except ValueError:
-                corrupt.append(line.rstrip("\n"))
-                continue
-            if _valid(entry):
-                entries.append(entry)
-            else:
-                corrupt.append(line.rstrip("\n"))
-    except OSError:
+        with open(os.path.join(state, name), encoding="utf-8") as file:
+            for line in file:
+                if not line.strip():
+                    continue
+                try:
+                    entry = json.loads(line)
+                except ValueError:
+                    corrupt.append(line.rstrip("\n"))
+                    continue
+                if _valid(entry):
+                    entries.append(entry)
+                else:
+                    corrupt.append(line.rstrip("\n"))
+    except FileNotFoundError:
         pass
     return entries, corrupt
 
@@ -150,7 +151,7 @@ def _recover_locked(state, stale=LEASE_SECS):
         _write(state, "inbox.jsonl", inbox)
     completed = _done_ids(state) | _history_ids(state)
     inbox_by_id = {e["update_id"]: e for e in inbox}
-    keep, recovered, changed = [], 0, bool(corrupt)
+    keep, recovered, changed = [], 0, bool(corrupt or claimed_corrupt)
     for entry in claimed:
         uid = entry["update_id"]
         lease = entry.get("_lease", {})
@@ -189,7 +190,7 @@ def _recover_locked(state, stale=LEASE_SECS):
     }
 
 
-def claim(state):
+def claim(state, limit=None):
     with _Lock(state):
         _recover_locked(state)
         claimed, _ = _read(state, "claimed.jsonl")
@@ -206,7 +207,7 @@ def claim(state):
             return []
         lease_id = uuid.uuid4().hex
         leased = []
-        for entry in inbox:
+        for entry in inbox[:limit]:
             e = dict(entry)
             e["_lease"] = {
                 "lease_id": lease_id,
@@ -217,7 +218,7 @@ def claim(state):
             leased.append(e)
         # Destination (claimed) first, then clear source (inbox).
         _write(state, "claimed.jsonl", claimed + leased)
-        _write(state, "inbox.jsonl", [])
+        _write(state, "inbox.jsonl", inbox[len(leased):])
         return [{k: v for k, v in e.items() if k != "_lease"}
                 for e in leased]
 

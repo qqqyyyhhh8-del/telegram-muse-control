@@ -13,7 +13,7 @@ import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
 TARGET = ROOT / 'museai2bot-v2'
-SOURCE = re.compile(r'(?:shared-notes\.template\.md|(?:bin|hooks|tests|docs|connector)/[a-zA-Z0-9_-]+\.(?:py|sh|yaml|md|json|txt))')
+SOURCE = re.compile(r'(?:shared-notes\.template\.md|deploy\.py|DEPLOY\.md|Muse一键部署提示词\.txt|(?:bin|hooks|tests|docs|connector)/[a-zA-Z0-9_-]+\.(?:py|sh|yaml|md|json|txt))')
 FORBIDDEN = re.compile(r'\d{6,}:[\w-]{25,}|hsurr:[\w-]{10,}|-----BEGIN .*PRIVATE KEY|(?:gh[pousr]_|github_pat_)\w{20,}|"(?:code_hash|bound_at|chat_id|from_id)"\s*:\s*"?\d{7,}')
 
 
@@ -57,7 +57,7 @@ def build_patch(path, digest):
             patches.extend(difflib.unified_diff(old.splitlines(True), new.splitlines(True),
                           'a/' + name if target.exists() else '/dev/null', 'b/' + name))
     previous = {p.decode().split('/', 1)[1].lower() for p in
-                git('ls-files', '--', TARGET.name).splitlines() if p}
+                git('ls-files', '-z', '--', TARGET.name).split(b'\0') if p}
     missing = previous - seen
     # v2.3 renamed queue.py so Python can import its own queue module.
     if missing == {'bin/queue.py'} and 'bin/bridge_queue.py' in seen:

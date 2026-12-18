@@ -1,6 +1,10 @@
 #!/usr/bin/env bash
 set -euo pipefail
 source "$HATCH_HOOK_RUNTIME"
+if [ "${HATCH_HOOK_DRY_RUN:-0}" = 1 ]; then
+  silent "dry run: no Telegram calls or queue changes" '{}'
+  exit 0
+fi
 
 # museai2bot: single getUpdates long-poll via poll.py. The poller prints
 # only a decision JSON (counts/events/error class, never message text,

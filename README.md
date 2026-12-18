@@ -1,5 +1,9 @@
 # telegram-muse-control
 
+> **本分支的 v2.4 版** 见 [Muse 一键部署与群聊说明](museai2bot-v2/DEPLOY.md) 和 [可复制的部署提示词](museai2bot-v2/Muse一键部署提示词.txt)。包含五分钟静默巡检、故障去重、私聊、授权群聊和双 Bot 接话。只安装 `museai2bot-v2/`，不要同时启动下面的旧版轮询器。
+
+## Upstream version
+
 Control Muse entirely through a Telegram bot — no feature restrictions, in
 private chat and in groups. Muse reads your messages from the bot and replies
 on Telegram, in near-realtime.

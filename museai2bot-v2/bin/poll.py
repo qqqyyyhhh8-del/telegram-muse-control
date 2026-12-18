@@ -5,7 +5,7 @@ One getUpdates long-poll per run. Behaviour:
 - Unbound: only a private-chat "/start <code>" matching the stored
   SHA-256 hash of the one-time pairing code (15 minute expiry) binds
   that from.id + chat.id. Binding is single-use and cannot be changed
-  by later messages. Everyone else, and all groups, are ignored.
+  by later messages. Only invited groups can use the separate text worker.
 - Bound: text and media (photo/document/audio/voice + caption) from
   the bound private chat are appended to inbox.jsonl (persisted before
   the offset advances), a typing action is sent immediately, and the
@@ -26,6 +26,8 @@ import urllib.error
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import bridge_queue as q  # noqa: E402
+import group_chat  # noqa: E402
+import watchdog  # noqa: E402
 from telegram import call  # noqa: E402
 
 STATE = os.path.expanduser("~/hooks/state/telegram-inbox")
@@ -40,14 +42,16 @@ MAX_MEDIA = 20 * 1024 * 1024
 HELP_TEXT = (
     "我是 Muse，在这里可以直接跟我聊天，也可以发图片、文件、语音给我看。\n"
     "让我生成图片或文件时直接说就行，我会把成品发回来。\n"
-    "/voice on|off 切换语音回复\n/status 查看状态\n/help 查看帮助"
+    "/voice on|off 切换语音回复\n/status 查看状态\n/help 查看帮助\n"
+    "/botid 查看本 Bot 的群聊配对信息"
 )
 
 
 def load_json(path, default):
     try:
         with open(path, encoding="utf-8") as fh:
-            return json.load(fh)
+            data = json.load(fh)
+            return data if isinstance(data, dict) else default
     except (OSError, ValueError):
         return default
 
@@ -117,15 +121,19 @@ def main():
     os.chmod(STATE, 0o700)
     for sub in ("media", "artifacts"):
         os.makedirs(os.path.join(STATE, sub), exist_ok=True)
-    lock_fh = open(LOCK_FILE, "w")
-    try:
-        fcntl.flock(lock_fh, fcntl.LOCK_EX | fcntl.LOCK_NB)
-    except OSError:
-        print(json.dumps({"decision": "silent", "reason": "already polling"}))
-        return 0
+    with open(LOCK_FILE, "a+") as lock_fh:
+        try:
+            fcntl.flock(lock_fh, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
+            print(json.dumps({"decision": "silent", "reason": "already polling"}))
+            return 0
+        return poll_once()
 
+
+def poll_once():
     try:
-        offset = int(open(OFFSET_FILE).read().strip())
+        with open(OFFSET_FILE) as file:
+            offset = int(file.read().strip())
     except (OSError, ValueError):
         offset = 0
     pairing = load_json(PAIRING_FILE, {"bound": None})
@@ -141,13 +149,19 @@ def main():
         )
     except Exception as exc:
         code = getattr(exc, "code", None)
+        watchdog.heartbeat(STATE, error=watchdog.error_class(code))
         kind = "conflict_409" if code == 409 else (
             f"http_{code}" if code else type(exc).__name__
         )
         print(json.dumps({"decision": "silent", "error": kind}))
         return 0
 
-    updates = result.get("result", []) if result.get("ok") else []
+    if not result.get("ok") or not isinstance(result.get("result"), list):
+        error = watchdog.error_class(result.get("error_code"))
+        watchdog.heartbeat(STATE, error=error)
+        print(json.dumps({"decision": "silent", "error": error}))
+        return 0
+    updates = result["result"]
     queued_ids = set()
     try:
         with open(INBOX_FILE, encoding="utf-8") as fh:
@@ -178,7 +192,13 @@ def main():
         sender = msg.get("from") or {}
         text = msg.get("text")
         caption = msg.get("caption")
-        if chat.get("type") != "private":
+        if chat.get("type") in ("group", "supergroup") and bound:
+            try:
+                group_chat.receive(STATE, bound, update_id, msg, call)
+            except (group_chat.CommandError, OSError, ValueError, TypeError, KeyError):
+                events.append("group_command_failed")
+            continue
+        if chat.get("type") != "private" or sender.get("is_bot"):
             continue
         if bound is None:
             if isinstance(text, str):
@@ -208,12 +228,15 @@ def main():
         if sender.get("id") != bound["from_id"] or chat.get("id") != bound["chat_id"]:
             continue
         # bound owner commands, answered deterministically
-        if isinstance(text, str) and text.strip() in ("/help", "/status",
+        if isinstance(text, str) and text.strip() in ("/help", "/status", "/botid",
                                                        "/voice on", "/voice off"):
             cmd = text.strip()
             try:
                 if cmd == "/help":
                     reply = HELP_TEXT
+                elif cmd == "/botid":
+                    me = call("getMe")["result"]
+                    reply = f"{me['id']} @{me['username']}"
                 elif cmd == "/status":
                     reply = status_text(settings)
                 else:
@@ -269,6 +292,7 @@ def main():
         os.replace(tmp, OFFSET_FILE)
 
     backlog = q.status(STATE)
+    watchdog.heartbeat(STATE)
     wake = queued > 0 or (
         backlog["backlog"] > 0 and backlog["active_claim"] == 0)
     print(json.dumps({

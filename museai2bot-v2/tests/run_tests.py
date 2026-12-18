@@ -47,13 +47,19 @@ def read_json_response(response):
 
 
 def main():
-    home = tempfile.mkdtemp(prefix="museai2bot-test-home-")
+    with tempfile.TemporaryDirectory(prefix="museai2bot-test-home-") as home:
+        return run_suites(home)
+
+
+def run_suites(home):
     mock_dir = os.path.join(home, "mocklib")
     os.makedirs(mock_dir)
     open(os.path.join(mock_dir, "dynamic_credentials.py"), "w").write(
         MOCK_CREDENTIALS)
     env = dict(os.environ)
     env["HOME"] = home
+    env["USERPROFILE"] = home
+    env["TMPDIR"] = env["TEMP"] = env["TMP"] = home
     env["PYTHONPATH"] = mock_dir + os.pathsep + env.get("PYTHONPATH", "")
     env.pop("MUSEAI2BOT_STATE", None)
     # Prefer packaged layout; fall back to deployed connector bin.
@@ -65,10 +71,12 @@ def main():
             "~/workspace/custom-connectors/custom.telegram/bin")
         if os.path.isfile(os.path.join(deployed, "telegram.py")):
             env["MUSEAI2BOT_BIN"] = deployed
-    result = subprocess.run(
-        [sys.executable, os.path.join(HERE, "test_offline.py")],
-        env=env, timeout=180)
-    return result.returncode
+    for suite in ('test_offline.py', 'test_watchdog_groups.py'):
+        result = subprocess.run([sys.executable, os.path.join(HERE, suite)],
+                                env=env, timeout=180)
+        if result.returncode:
+            return result.returncode
+    return 0
 
 
 if __name__ == "__main__":

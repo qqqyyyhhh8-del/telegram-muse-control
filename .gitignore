@@ -19,3 +19,7 @@ shared-notes.md
 offset
 offset.txt
 sent-ids.txt
+heartbeat.json
+incidents.json
+groups.json
+rate.json

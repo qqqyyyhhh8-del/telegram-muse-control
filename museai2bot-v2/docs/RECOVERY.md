@@ -6,9 +6,19 @@ Everything durable lives under HOME: connector source in
 `~/workspace/custom-connectors/custom.telegram/`, state in
 `~/hooks/state/telegram-inbox/`, hook definition in
 `~/hooks/definitions/telegram-inbox.json`, shared notes in
-`~/workspace/museai2bot/shared-notes.md`. HOME survives VM restart
-and rebuild; /tmp and system paths do not. The bot token lives only
+`~/workspace/museai2bot/shared-notes.md`. Recovery relies on the platform
+preserving HOME. Keep private backups of important state. The bot token lives only
 in Muse Secure Vault via the `custom.telegram` connection.
+
+## v2.4 upgrades
+
+Follow [DEPLOY.md](../DEPLOY.md) to update all three hooks. Check
+`python3 ~/workspace/custom-connectors/custom.telegram/bin/watchdog.py --dry-run`
+after the inbox hook has polled. Keep `telegram-watchdog/incidents.json` in
+`~/hooks/state/`, and `groups.json` and `groups/` in the inbox state directory.
+For rollback, pause the three hooks and restore the previous scripts and Hook
+registrations from the pre-upgrade backup. Preserve live state and offset.
+Never enable two Telegram consumers at once.
 
 ## Startup self-check
 
@@ -29,8 +39,8 @@ drills because all paths derive from `~`.
 
 - 409 Conflict in hook log: another getUpdates consumer exists.
   Find and stop it; the poller flock prevents self-overlap.
-- Worker died mid-reply: processing.jsonl remains; next wake drains
-  it first, or selfcheck requeues it after 10 minutes. History
+- Worker died mid-reply: claimed.jsonl remains. Recovery requeues
+  stale claims after 10 minutes. History
   update_ids prevent duplicate replies.
 - Hook disabled or definition lost: re-add from
   `hooks/telegram-inbox.json` in the source zip (script + prompt),
