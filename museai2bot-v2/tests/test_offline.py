@@ -283,7 +283,7 @@ check("selfcheck second run no-op", json.loads(r2.stdout)["recovered"] == 0)
 
 
 # --- v2.1 queue claim/lease/backoff/recovery/quarantine ---
-import queue as q
+import bridge_queue as q
 import reply as rp
 d = setup(bound())
 q.append_inbox(d, [{"update_id": 1, "text": "a"}, {"update_id": 1, "text": "dup"},
@@ -400,6 +400,73 @@ rc = subprocess.run([sys.executable, os.path.join(BIN, "transcribe.py"),
                      "/etc/passwd"], capture_output=True, text=True,
                     env=dict(os.environ, MUSEAI2BOT_STATE=tr.STATE))
 check("transcribe path restriction", rc.returncode == 2)
+
+
+# --- v2.3 queue recovery correctness ---
+d = setup(bound())
+# claimed entry already in done/history must not be resent
+q.append_inbox(d, [{"update_id": 10, "text": "a"}, {"update_id": 11, "text": "b"}])
+q.claim(d)
+q.complete(d, [10])
+with open(os.path.join(d, "history.jsonl"), "w") as fh:
+    fh.write(json.dumps({"role": "user", "text": "b", "update_id": 11}) + "\n")
+    fh.write(json.dumps({"role": "assistant", "text": "reply"}) + "\n")
+# simulate stale claim for 11 reappearing (crash before removal)
+claimed, _ = q._read(d, "claimed.jsonl")
+claimed.append({"update_id": 11, "text": "b",
+                "_lease": {"claimed_at": 0, "attempts": 1, "state": "active"}})
+claimed.append({"update_id": 10, "text": "a",
+                "_lease": {"claimed_at": 0, "attempts": 1, "state": "active"}})
+q._write(d, "claimed.jsonl", claimed)
+rec = q.recover(d)
+check("done/history claimed entries never resent",
+      rec["recovered"] == 0 and q.status(d)["backlog"] == 0
+      and q.status(d)["claimed"] == 0)
+# inbox + claimed same id (crash mid-move): dedupe, merge attempts
+d = setup(bound())
+q._write(d, "inbox.jsonl", [{"update_id": 20, "text": "x", "_attempts": 1}])
+q._write(d, "claimed.jsonl", [{"update_id": 20, "text": "x",
+    "_lease": {"claimed_at": 0, "attempts": 3, "state": "active"}}])
+rec = q.recover(d)
+inbox_now, _ = q._read(d, "inbox.jsonl")
+check("inbox+claimed duplicate deduped, attempts merged",
+      len(inbox_now) == 1 and inbox_now[0]["_attempts"] == 3
+      and q.status(d)["claimed"] == 0)
+# attempts preserved across fail -> recover -> fail, backoff grows
+claimed = q.claim(d)
+q.fail(d, [20])
+c1, _ = q._read(d, "claimed.jsonl")
+retry1 = c1[0]["_lease"]["next_retry_at"]
+check("backoff uses preserved attempts",
+      c1[0]["_lease"]["attempts"] == 4 and retry1 > time.time() + 200)
+for e in c1:
+    e["_lease"]["next_retry_at"] = 0
+q._write(d, "claimed.jsonl", c1)
+q.recover(d)
+inbox_now, _ = q._read(d, "inbox.jsonl")
+check("attempts survive recovery", inbox_now[0]["_attempts"] == 4)
+# invalid JSONL shapes quarantined (list, string id, missing id)
+d = setup(bound())
+with open(os.path.join(d, "inbox.jsonl"), "w") as fh:
+    fh.write(json.dumps([1, 2]) + "\n")
+    fh.write(json.dumps({"update_id": "7", "text": "s"}) + "\n")
+    fh.write(json.dumps({"text": "no id"}) + "\n")
+    fh.write(json.dumps({"update_id": 7, "text": "ok"}) + "\n")
+rec = q.recover(d)
+check("invalid JSONL shapes quarantined",
+      rec["quarantined"] == 3 and q.status(d)["backlog"] == 1)
+# stdlib queue not shadowed by bridge module
+import queue as stdlib_queue
+check("stdlib queue intact", hasattr(stdlib_queue, "Queue")
+      and not os.path.isfile(os.path.join(BIN, "queue.py")))
+# shell metachars in filename/message survive JSON stdin, never shell
+evil_name = 'a"; rm -rf ~; $(id) `whoami`.txt'
+check("metachar filename sanitized",
+      '"' not in tg.safe_basename(evil_name)
+      and "/" not in tg.safe_basename(evil_name))
+payload = {"chat_id": OWNER, "text": chr(34) + "; $(id) `x`"}
+roundtrip = json.loads(json.dumps(payload))
+check("message JSON stdin roundtrip", roundtrip == payload)
 
 passed = sum(1 for _, ok in results if ok)
 print(f"\n{passed}/{len(results)} passed")

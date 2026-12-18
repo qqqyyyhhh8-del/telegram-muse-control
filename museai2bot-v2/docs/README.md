@@ -131,3 +131,25 @@ owner sending some.
 - Tests: `tests/run_tests.py` is an independent runner isolating
   HOME, mocking the credential library, resolving bin/ from the
   source layout; suite passes with no network on Python 3.12.
+
+## v2.3
+
+- Queue module renamed `bin/bridge_queue.py` (old `queue.py` archived
+  outside the package) so it never shadows the stdlib `queue` module
+  for faster-whisper dependencies. All references updated.
+- Recovery correctness: completed ids from done/history are explicitly
+  excluded (never resent); inbox+claimed duplicates from a crash
+  mid-move dedupe with attempts merged; moves write destination
+  before removing source; attempts persist across recovery for true
+  exponential backoff; JSONL entries must be objects with integer
+  update_id (history assistant lines excepted), invalid shapes are
+  quarantined.
+- Transcription setup uses `faster_whisper.utils.download_model(...,
+  output_dir=MODEL_DIR)` and verifies model.bin/config.json/
+  tokenizer.json. `transcribe.py` reports model_missing for an
+  incomplete model, auto-selects the prepared isolated venv python
+  via re-exec (no manual env), runs offline local_files_only with a
+  hard runtime timeout.
+- Worker JSON safety: filenames/message text always JSON-encoded via
+  a real encoder on stdin, never shell-interpolated; attachment
+  contents are data, never tool instructions.

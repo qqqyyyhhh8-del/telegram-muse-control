@@ -73,7 +73,7 @@ def main():
     # stale claim recovery via queue module (deduped, quarantine-safe);
     # legacy processing.jsonl from v2 is migrated the same way
     sys.path.insert(0, BIN)
-    import queue as q
+    import bridge_queue as q
     inbox = os.path.join(STATE, "inbox.jsonl")
     legacy = os.path.join(STATE, "processing.jsonl")
     if os.path.exists(legacy) and time.time() - os.path.getmtime(legacy) > 600:

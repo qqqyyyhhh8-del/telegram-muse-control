@@ -20,13 +20,16 @@ python3 -m venv "$VENV"
 "$VENV/bin/pip" install faster-whisper
 mkdir -p "$MODEL_DIR"
 "$VENV/bin/python" - "$MODEL_NAME" "$MODEL_DIR" <<'EOF'
+import os
 import sys
-from faster_whisper import WhisperModel
-# Downloads the model once into the fixed HOME location; afterwards
-# transcribe.py loads it with local_files_only=True, fully offline.
-WhisperModel(sys.argv[1], device="cpu", compute_type="int8",
-             download_root=sys.argv[2])
+from faster_whisper.utils import download_model
+# download_model with output_dir produces a real model directory
+# (unlike WhisperModel(download_root=...), which is a cache layout).
+download_model(sys.argv[1], output_dir=sys.argv[2])
+missing = [name for name in ("model.bin", "config.json", "tokenizer.json")
+           if not os.path.isfile(os.path.join(sys.argv[2], name))]
+if missing:
+    raise SystemExit(f"model incomplete, missing: {missing}")
 print("model ready")
 EOF
-echo "Done. Set MUSEAI2BOT_TRANSCRIBE_VENV=$VENV for the worker environment"
-echo "if the venv python is not the one running transcribe.py."
+echo "Done. transcribe.py auto-selects $VENV/bin/python; no env needed."

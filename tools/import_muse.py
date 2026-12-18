@@ -58,8 +58,14 @@ def build_patch(path, digest):
                           'a/' + name if target.exists() else '/dev/null', 'b/' + name))
     previous = {p.decode().split('/', 1)[1].lower() for p in
                 git('ls-files', '--', TARGET.name).splitlines() if p}
-    if previous - seen:
-        raise ValueError('Archive omits tracked files, review manually: ' + str(previous - seen))
+    missing = previous - seen
+    # v2.3 renamed queue.py so Python can import its own queue module.
+    if missing == {'bin/queue.py'} and 'bin/bridge_queue.py' in seen:
+        legacy = TARGET / 'bin' / 'queue.py'
+        patches.extend(difflib.unified_diff(legacy.read_text(encoding='utf-8').splitlines(True),
+                       [], 'a/' + legacy.relative_to(ROOT).as_posix(), '/dev/null'))
+    elif missing:
+        raise ValueError('Archive omits tracked files, review manually: ' + str(missing))
     return ''.join(patches).encode('utf-8')
 
 

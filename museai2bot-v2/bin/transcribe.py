@@ -70,21 +70,23 @@ def main():
     dur = duration_seconds(path)
     if dur is not None and dur > MAX_DURATION:
         return fail("too_long")
-    venv = os.environ.get("MUSEAI2BOT_TRANSCRIBE_VENV")
-    if venv:
-        for cand in (
-            os.path.join(venv, "lib", f"python{sys.version_info.major}.{sys.version_info.minor}",
-                         "site-packages"),
-            os.path.join(venv, "Lib", "site-packages"),
-        ):
-            if os.path.isdir(cand):
-                sys.path.insert(0, cand)
+    # Report a missing/incomplete model before engine checks.
+    if not all(os.path.isfile(os.path.join(MODEL_DIR, name))
+               for name in ("model.bin", "config.json", "tokenizer.json")):
+        return fail("model_missing")
     try:
         from faster_whisper import WhisperModel
     except ImportError:
+        # Auto-select the prepared isolated venv python; no manual env.
+        venv_python = os.environ.get("MUSEAI2BOT_TRANSCRIBE_VENV_PYTHON") or os.path.expanduser(
+            "~/workspace/museai2bot/venv-transcribe/bin/python")
+        if (os.path.isfile(venv_python)
+                and os.path.realpath(venv_python) != os.path.realpath(sys.executable)
+                and not os.environ.get("MUSEAI2BOT_TRANSCRIBE_REEXEC")):
+            os.environ["MUSEAI2BOT_TRANSCRIBE_REEXEC"] = "1"
+            os.execv(venv_python,
+                     [venv_python, os.path.abspath(__file__), path])
         return fail("engine_missing")
-    if not os.path.isdir(MODEL_DIR):
-        return fail("model_missing")
 
     def on_timeout(signum, frame):
         raise TimeoutError()

@@ -25,7 +25,7 @@ import time
 import urllib.error
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import queue as q  # noqa: E402
+import bridge_queue as q  # noqa: E402
 from telegram import call  # noqa: E402
 
 STATE = os.path.expanduser("~/hooks/state/telegram-inbox")
