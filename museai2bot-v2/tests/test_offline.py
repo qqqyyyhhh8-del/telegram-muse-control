@@ -12,7 +12,19 @@ import tempfile
 import time
 import urllib.error
 
-BIN = os.path.expanduser("~/workspace/custom-connectors/custom.telegram/bin")
+def _resolve_bin():
+    env = os.environ.get("MUSEAI2BOT_BIN")
+    if env:
+        return env
+    here = os.path.dirname(os.path.abspath(__file__))
+    packaged = os.path.join(os.path.dirname(here), "bin")
+    if os.path.isfile(os.path.join(packaged, "telegram.py")):
+        return packaged
+    return os.path.expanduser(
+        "~/workspace/custom-connectors/custom.telegram/bin")
+
+
+BIN = _resolve_bin()
 sys.path.insert(0, BIN)
 import poll  # noqa: E402
 import telegram as tg  # noqa: E402
@@ -369,6 +381,25 @@ r2 = subprocess.run([sys.executable, os.path.join(BIN, "install.py")],
 check("install idempotent temp HOME",
       json.loads(r.stdout)["ok"] and json.loads(r2.stdout)["ok"]
       and json.loads(r2.stdout)["created"] == [])
+
+
+# --- transcribe adapter (engine absent in clean env is a valid result) ---
+import transcribe as tr
+tr.STATE = setup(bound())
+media_dir = os.path.join(tr.STATE, "media", "1")
+os.makedirs(media_dir)
+fake_audio = os.path.join(media_dir, "voice.ogg")
+open(fake_audio, "wb").write(b"not-real-audio")
+rc = subprocess.run([sys.executable, os.path.join(BIN, "transcribe.py"),
+                     fake_audio], capture_output=True, text=True,
+                    env=dict(os.environ, MUSEAI2BOT_STATE=tr.STATE))
+check("transcribe adapter status code",
+      rc.returncode in (5, 6, 8)
+      and json.loads(rc.stdout)["ok"] is False)
+rc = subprocess.run([sys.executable, os.path.join(BIN, "transcribe.py"),
+                     "/etc/passwd"], capture_output=True, text=True,
+                    env=dict(os.environ, MUSEAI2BOT_STATE=tr.STATE))
+check("transcribe path restriction", rc.returncode == 2)
 
 passed = sum(1 for _, ok in results if ok)
 print(f"\n{passed}/{len(results)} passed")

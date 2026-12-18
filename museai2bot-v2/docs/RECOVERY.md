@@ -64,3 +64,12 @@ are never resent; corrupt lines are preserved in quarantine.jsonl.
 Rollback to v2: restore bin/ and hook prompt from backup-v2 the
 same way as v1 rollback; queue files claimed/done/quarantine are
 additive and harmless to older code.
+
+## Transcription recovery
+
+If transcribe.py returns engine_missing or model_missing, voice-in
+falls back to caption/text and says so. To enable real transcription
+later, run `docs/setup_transcribe.sh --yes` (isolated venv + model
+in HOME), then set `MUSEAI2BOT_TRANSCRIBE_VENV` if needed and verify
+with a synthetic voice file. Removing the venv/model returns to the
+fallback; no other state changes.

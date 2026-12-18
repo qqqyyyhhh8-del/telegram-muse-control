@@ -36,13 +36,39 @@ import urllib.request
 import uuid
 
 sys.path.insert(0, "/opt/muse/skills/custom-connector-setup/bin")
-from dynamic_credentials import (  # noqa: E402
-    DynamicCredentialError,
-    dynamic_credential_entry,
-    ensure_allowed_url,
-    read_json_response,
-    read_response_body,
-)
+try:
+    from dynamic_credentials import (  # noqa: E402
+        DynamicCredentialError,
+        dynamic_credential_entry,
+        ensure_allowed_url,
+        read_json_response,
+        read_response_body,
+    )
+except ImportError:  # clean source checkout without the platform library
+    import json as _json
+
+    class DynamicCredentialError(Exception):
+        pass
+
+    def dynamic_credential_entry(*args, **kwargs):
+        raise DynamicCredentialError("credential library unavailable")
+
+    def ensure_allowed_url(url, allowed_hosts):
+        from urllib.parse import urlparse
+        if urlparse(url).hostname not in allowed_hosts:
+            raise DynamicCredentialError("host not allowed")
+
+    def read_response_body(response, chunk_size=65536):
+        chunks = []
+        while True:
+            chunk = response.read(chunk_size)
+            if not chunk:
+                break
+            chunks.append(chunk)
+        return b"".join(chunks)
+
+    def read_json_response(response):
+        return _json.loads(read_response_body(response).decode("utf-8"))
 
 CREDENTIAL = "custom.telegram"
 ALLOWED_HOSTS = ["api.telegram.org"]

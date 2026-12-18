@@ -112,3 +112,22 @@ owner sending some.
   faster-whisper/CTranslate2 model or a connected transcription
   service; neither is present in this VM, so voice-in transcription
   reports unavailable with text fallback until an engine is added.
+
+## v2.2
+
+- Transcription adapter (`bin/transcribe.py`): local faster-whisper,
+  model from `~/workspace/models/whisper-small` (or
+  `$MUSEAI2BOT_WHISPER_MODEL`), `local_files_only=True`, CPU int8,
+  auto language, path/size/duration/runtime limits, distinct error
+  codes (engine_missing, model_missing, path_not_allowed, too_large,
+  too_long, timeout, decode_failed) with text fallback in the worker.
+  Worker must call it for audio/voice and must never present known
+  text as a transcription result. No native ASR tool, model cache or
+  connected transcription service exists in this VM as of v2.2, so
+  the adapter currently returns engine_missing.
+- Optional setup: `docs/setup_transcribe.sh` (dry description by
+  default; `--yes` installs an isolated venv and downloads the model
+  once). Not run automatically; no audio is uploaded anywhere.
+- Tests: `tests/run_tests.py` is an independent runner isolating
+  HOME, mocking the credential library, resolving bin/ from the
+  source layout; suite passes with no network on Python 3.12.
