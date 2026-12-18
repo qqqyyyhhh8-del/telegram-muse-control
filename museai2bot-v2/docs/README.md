@@ -82,3 +82,33 @@ owner sending some.
 - Worker reply latency includes model turn time; poll interval adds
   up to ~30s worst case before wake.
 - Voice quality depends on native skills; no local engine fallback.
+
+## v2.1
+
+- Queue claim/lease (`bin/queue.py`): queue.lock serializes append,
+  claim, complete, fail and recovery. Workers lease entries
+  atomically; active claims block reentry; failures back off
+  exponentially; stale or failed-due claims recover deduped against
+  inbox/claimed/done/history; corrupt lines go to quarantine.jsonl,
+  never dropped. The poller runs recovery inside poll.lock every
+  poll and wakes for unprocessed backlog even on an empty batch.
+  Same-batch duplicate update_ids are deduped before append.
+- Helper hardening: every send/edit/draft/typing/upload re-checks
+  the bound chat_id; downloads stream with a hard size cap into
+  state/media only; filenames strip control chars and quotes; error
+  output is a sanitized class/code, never HTTP body or credentials.
+- Reply pipeline (`bin/reply.py`): start/update/finish with stage
+  records in stages.jsonl, draft-or-edit incremental updates, 3500
+  char splitting, history/latency append and claim completion in
+  code. Finish dedupes update_ids already in history.
+- History search (`bin/history_search.py`): explicit on-demand
+  retrieval of at most 10 matching lines from either side; no whole
+  history export.
+- `bin/install.py` idempotent install/recovery preparation and
+  `bin/pair_init.py` pairing initializer; neither overwrites a live
+  binding nor opens a listener.
+- Voice: synthesis via spoken-audio skill verified live (Chinese
+  human voice sent to bound DM). Transcription needs a local
+  faster-whisper/CTranslate2 model or a connected transcription
+  service; neither is present in this VM, so voice-in transcription
+  reports unavailable with text fallback until an engine is added.

@@ -53,3 +53,14 @@ kept at `~/workspace/museai2bot/backup-v1/` on the live machine.
 4. State, binding, offset, queue and history are shared between
    versions and are not rolled back. v2-only files (settings.json,
    latency.jsonl, media/, artifacts/) are harmless leftovers.
+
+## v2.1 recovery
+
+Recovery is automatic: every poll runs queue recovery inside
+poll.lock before getUpdates, and selfcheck runs the same path.
+Stale claims (lease over 10 minutes) and failed-due claims return
+to the inbox deduped; completed update_ids in done.jsonl/history
+are never resent; corrupt lines are preserved in quarantine.jsonl.
+Rollback to v2: restore bin/ and hook prompt from backup-v2 the
+same way as v1 rollback; queue files claimed/done/quarantine are
+additive and harmless to older code.

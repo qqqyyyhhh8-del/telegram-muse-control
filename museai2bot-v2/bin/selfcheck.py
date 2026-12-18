@@ -10,6 +10,7 @@ Works under a temporary HOME for drills: all paths derive from ~.
 import json
 import os
 import py_compile
+import sys
 import time
 
 HOME = os.path.expanduser("~")
@@ -69,24 +70,31 @@ def main():
     report["checks"]["hook_definition"] = hook is not None
     report["checks"]["hook_enabled"] = bool(hook and hook.get("enabled"))
 
-    # stale processing recovery: older than 10 minutes -> requeue deduped
-    processing = os.path.join(STATE, "processing.jsonl")
+    # stale claim recovery via queue module (deduped, quarantine-safe);
+    # legacy processing.jsonl from v2 is migrated the same way
+    sys.path.insert(0, BIN)
+    import queue as q
     inbox = os.path.join(STATE, "inbox.jsonl")
-    if os.path.exists(processing) and time.time() - os.path.getmtime(processing) > 600:
-        pending = read_jsonl(processing)
-        existing = {e.get("update_id") for e in read_jsonl(inbox)}
-        history_ids = {
-            e.get("update_id")
-            for e in read_jsonl(os.path.join(STATE, "history.jsonl"))
-            if e.get("update_id") is not None
-        }
-        with open(inbox, "a", encoding="utf-8") as fh:
-            for entry in pending:
-                uid = entry.get("update_id")
-                if uid not in existing and uid not in history_ids:
-                    fh.write(json.dumps(entry, ensure_ascii=False) + "\n")
-                    report["recovered"] += 1
-        os.remove(processing)
+    legacy = os.path.join(STATE, "processing.jsonl")
+    if os.path.exists(legacy) and time.time() - os.path.getmtime(legacy) > 600:
+        entries, corrupt = [], []
+        for line in open(legacy, encoding="utf-8"):
+            if line.strip():
+                try:
+                    entries.append(json.loads(line))
+                except ValueError:
+                    corrupt.append(line.rstrip("\n"))
+        report["recovered"] += q.append_inbox(STATE, entries)
+        if corrupt:
+            with open(os.path.join(STATE, "quarantine.jsonl"), "a",
+                      encoding="utf-8") as fh:
+                for raw in corrupt:
+                    fh.write(json.dumps({"raw": raw, "at": int(time.time()),
+                                         "reason": "legacy_processing"}) + "\n")
+        os.remove(legacy)
+    rec = q.recover(STATE)
+    report["recovered"] += rec["recovered"]
+    report["quarantined"] = rec["quarantined"]
 
     # media cleanup older than 7 days
     media_root = os.path.join(STATE, "media")

@@ -122,10 +122,12 @@ def call(method, params=None, timeout=30):
     return _request_with_retry(make, timeout)
 
 
+
+
 def call_multipart(method, fields, file_field, file_path, timeout=120):
     surrogate = _surrogate()
     boundary = "----museai2bot" + uuid.uuid4().hex
-    filename = os.path.basename(file_path)
+    filename = safe_basename(os.path.basename(file_path))
     with open(file_path, "rb") as fh:
         file_bytes = fh.read()
     body = b""
@@ -177,6 +179,18 @@ def _print_result(result):
     return 0
 
 
+def require_bound(chat_id):
+    """Second binding check: sends/edits only to the bound owner chat."""
+    try:
+        pairing = json.load(open(os.path.join(STATE, "pairing.json"),
+                                 encoding="utf-8"))
+        bound = (pairing.get("bound") or {}).get("chat_id")
+    except (OSError, ValueError):
+        bound = None
+    if bound is None or chat_id != bound:
+        raise DynamicCredentialError("chat_id is not the bound owner chat")
+
+
 def cmd_getme(_args):
     print(json.dumps(call("getMe"), ensure_ascii=False))
     return 0
@@ -208,11 +222,13 @@ def cmd_updates(args):
 
 def cmd_send(_args):
     p = _stdin_json()
+    require_bound(p["chat_id"])
     return _print_result(call("sendMessage", {"chat_id": p["chat_id"], "text": p["text"]}))
 
 
 def cmd_edit(_args):
     p = _stdin_json()
+    require_bound(p["chat_id"])
     return _print_result(call("editMessageText", {
         "chat_id": p["chat_id"], "message_id": p["message_id"], "text": p["text"],
     }))
@@ -220,6 +236,7 @@ def cmd_edit(_args):
 
 def cmd_draft(_args):
     p = _stdin_json()
+    require_bound(p["chat_id"])
     return _print_result(call("sendMessageDraft", {
         "chat_id": p["chat_id"], "draft_id": p["draft_id"], "text": p["text"],
     }))
@@ -227,6 +244,7 @@ def cmd_draft(_args):
 
 def cmd_typing(_args):
     p = _stdin_json()
+    require_bound(p["chat_id"])
     return _print_result(call("sendChatAction", {
         "chat_id": p["chat_id"], "action": p.get("action", "typing"),
     }))
@@ -234,7 +252,8 @@ def cmd_typing(_args):
 
 def safe_basename(name, fallback="file.bin"):
     base = os.path.basename(str(name or "")).strip()
-    base = "".join(c for c in base if c not in "/\\\0")
+    base = "".join(c for c in base
+                   if c not in "/\\" and ord(c) > 32 and ord(c) != 127 and c != chr(34))
     if base in ("", ".", ".."):
         base = fallback
     return base[:120]
@@ -263,28 +282,40 @@ def cmd_download(_args):
         ensure_allowed_url(url, ALLOWED_HOSTS)
         return urllib.request.Request(url, method="GET")
 
-    data = _request_with_retry(make, 120, parse_json=False)
-    if len(data) > MAX_DOWNLOAD:
-        print("error: downloaded file too large", file=sys.stderr)
-        return 1
     os.makedirs(dest_dir, exist_ok=True)
     name = safe_basename(p.get("file_name") or os.path.basename(file_path))
     dest = os.path.join(dest_dir, name)
-    if os.path.realpath(dest) != dest and not os.path.realpath(dest).startswith(dest_dir + os.sep):
+    if not os.path.realpath(dest).startswith(dest_dir + os.sep):
         print("error: unsafe destination", file=sys.stderr)
         return 2
-    with open(dest, "wb") as fh:
-        fh.write(data)
+    tmp = dest + ".part"
+    digest = hashlib.sha256()
+    total = 0
+    with _open(make(), 120) as response, open(tmp, "wb") as fh:
+        while True:
+            chunk = response.read(65536)
+            if not chunk:
+                break
+            total += len(chunk)
+            if total > MAX_DOWNLOAD:
+                fh.close()
+                os.remove(tmp)
+                print("error: downloaded file too large", file=sys.stderr)
+                return 1
+            digest.update(chunk)
+            fh.write(chunk)
+    os.replace(tmp, dest)
     os.chmod(dest, 0o600)
     print(json.dumps({
-        "ok": True, "path": dest, "size": len(data),
-        "sha256": hashlib.sha256(data).hexdigest(),
+        "ok": True, "path": dest, "size": total,
+        "sha256": digest.hexdigest(),
     }, ensure_ascii=False))
     return 0
 
 
 def _send_file(method, file_field):
     p = _stdin_json()
+    require_bound(p["chat_id"])
     path = os.path.realpath(p["path"])
     if not any(path == r or path.startswith(os.path.realpath(r) + os.sep) for r in SEND_ROOTS):
         print("error: path must be inside artifacts/ or media/", file=sys.stderr)
@@ -330,10 +361,16 @@ def main():
     try:
         return handlers[args.command](args)
     except TelegramHTTPError as exc:
-        print(f"error: HTTP {exc.code}: {exc.body}", file=sys.stderr)
+        print(json.dumps({"ok": False, "error": f"http_{exc.code}"}),
+              file=sys.stderr)
         return 1
-    except DynamicCredentialError as exc:
-        print(f"error: {exc}", file=sys.stderr)
+    except DynamicCredentialError:
+        print(json.dumps({"ok": False, "error": "credential_or_binding"}),
+              file=sys.stderr)
+        return 1
+    except Exception as exc:
+        print(json.dumps({"ok": False, "error": type(exc).__name__}),
+              file=sys.stderr)
         return 1
 
 

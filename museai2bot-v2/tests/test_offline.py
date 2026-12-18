@@ -130,7 +130,7 @@ check("media queued with caption, stranger ignored",
       and entries[1]["media"]["kind"] == "document"
       and entries[2]["media"]["kind"] == "voice")
 check("typing sent on enqueue",
-      sum(1 for c in m.calls if c[0] == "sendChatAction") == 3)
+      sum(1 for c in m.calls if c[0] == "sendChatAction") == 1)
 
 # oversize refused, not queued
 setup(bound())
@@ -173,7 +173,8 @@ sys.stdin = io.StringIO(json.dumps(
 check("download dest outside media rejected", tg.cmd_download(None) == 2)
 
 # helper: send path restriction
-sys.stdin = io.StringIO(json.dumps({"chat_id": 1, "path": "/etc/passwd"}))
+tg.STATE = setup(bound())
+sys.stdin = io.StringIO(json.dumps({"chat_id": OWNER, "path": "/etc/passwd"}))
 check("send-file outside artifacts rejected",
       tg._send_file("sendDocument", "document") == 2)
 
@@ -189,12 +190,14 @@ def fake_retry(make, timeout, parse_json=True):
     captured["ctype"] = req.headers.get("Content-type")
     return {"ok": True, "result": {"message_id": 7, "photo": [{"file_id": "pf"}]}}
 tg._request_with_retry = fake_retry
+tg.SEND_ROOTS = [os.path.join(tg.STATE, "artifacts"),
+                 os.path.join(tg.STATE, "media")]
 artifacts = os.path.join(tg.STATE, "artifacts")
 os.makedirs(artifacts, exist_ok=True)
 probe = os.path.join(artifacts, "offline-probe.txt")
 open(probe, "wb").write(b"probe-bytes")
 sys.stdin = io.StringIO(json.dumps(
-    {"chat_id": 1, "path": probe, "caption": "cap"}))
+    {"chat_id": OWNER, "path": probe, "caption": "cap"}))
 buf = io.StringIO()
 with contextlib.redirect_stdout(buf):
     rc = tg._send_file("sendPhoto", "photo")
@@ -265,6 +268,107 @@ check("selfcheck temp-HOME recovery idempotent",
 r2 = subprocess.run([sys.executable, os.path.join(BIN, "selfcheck.py")],
                     capture_output=True, text=True, env=env)
 check("selfcheck second run no-op", json.loads(r2.stdout)["recovered"] == 0)
+
+
+# --- v2.1 queue claim/lease/backoff/recovery/quarantine ---
+import queue as q
+import reply as rp
+d = setup(bound())
+q.append_inbox(d, [{"update_id": 1, "text": "a"}, {"update_id": 1, "text": "dup"},
+                   {"update_id": 2, "text": "b"}])
+claimed = q.claim(d)
+check("claim leases deduped entries", [e["update_id"] for e in claimed] == [1, 2])
+check("active claim anti-reentry", q.claim(d) == [])
+q.fail(d, [1, 2])
+check("failed claim not immediately reclaimable", q.claim(d) == [])
+# force retry due + stale
+claimed_entries, _ = q._read(d, "claimed.jsonl")
+for e in claimed_entries:
+    e["_lease"]["next_retry_at"] = 0
+    e["_lease"]["claimed_at"] = 0
+q._write(d, "claimed.jsonl", claimed_entries)
+rec = q.recover(d)
+check("recovery requeues failed-due deduped", rec["recovered"] == 2
+      and q.status(d)["backlog"] == 2)
+claimed = q.claim(d)
+q.complete(d, [1, 2])
+check("complete clears claim, done recorded",
+      q.status(d)["claimed"] == 0 and q.claim(d) == [])
+# corrupt line quarantined, not lost
+with open(os.path.join(d, "inbox.jsonl"), "a") as fh:
+    fh.write("{corrupt json\n")
+    fh.write(json.dumps({"update_id": 3, "text": "c"}) + "\n")
+rec = q.recover(d)
+check("corrupt record quarantined",
+      rec["quarantined"] == 1
+      and os.path.exists(os.path.join(d, "quarantine.jsonl"))
+      and q.status(d)["backlog"] == 1)
+
+# empty batch still wakes for backlog
+setup(bound())
+q.append_inbox(poll.STATE, [{"update_id": 9, "text": "backlog"}])
+m = Mock([[]])
+out = run(m)
+check("empty batch wakes for backlog",
+      out["decision"] == "wake" and out["count"] == 0 and out["backlog"] == 1)
+
+# same-batch duplicate update_id
+setup(bound())
+m = Mock([[msg(7, OWNER, OWNER, "private", text="x"),
+           msg(7, OWNER, OWNER, "private", text="x")]])
+out = run(m)
+check("same-batch dedupe", out["count"] == 1 and len(inbox()) == 1)
+
+# helper bound chat enforcement + filename sanitize
+tg.STATE = setup(bound())
+try:
+    tg.require_bound(STRANGER)
+    check("send to non-bound chat refused", False)
+except Exception:
+    check("send to non-bound chat refused", True)
+tg.require_bound(OWNER)
+check("filename control/quote stripped",
+      tg.safe_basename('a"b\x01c.txt') == "abc.txt")
+
+# reply pipeline: split, stages, dedupe (mocked Telegram call)
+rp.STATE = setup(bound())
+sent_calls = []
+rp.call = lambda method, params=None, timeout=30: (
+    sent_calls.append((method, params)),
+    {"ok": True, "result": {"message_id": 42}})[1]
+start = rp.cmd_start({"update_ids": [5], "queued_at": 100})
+upd = rp.cmd_update({"message_id": 42, "text": "progress", "stage": "working",
+                     "update_ids": [5]})
+fin = rp.cmd_finish({"message_id": 42, "text": "x" * 7001,
+                     "entries": [{"update_id": 5, "text": "q"}],
+                     "queued_at": 100})
+fin2 = rp.cmd_finish({"message_id": 42, "text": "again",
+                      "entries": [{"update_id": 5, "text": "q"}],
+                      "queued_at": 100})
+stages = [json.loads(l)["stage"] for l in
+          open(os.path.join(rp.STATE, "stages.jsonl")) if l.strip()]
+check("reply start/update/finish split+stages",
+      start["message_id"] == 42 and upd["ok"] and fin["sent"] == 3
+      and "placeholder" in stages and "working" in stages
+      and "finish" in stages)
+check("reply finish deduped after recovery", fin2["deduped"] is True)
+
+# pair_init refuses when bound; install drill under temp HOME
+env = dict(os.environ, MUSEAI2BOT_STATE=poll.STATE,
+           MUSEAI2BOT_BOT_USERNAME="testbot")
+r = subprocess.run([sys.executable, os.path.join(BIN, "pair_init.py")],
+                   capture_output=True, text=True, env=env)
+check("pair_init refuses bound", r.returncode == 1
+      and "already bound" in r.stdout)
+home2 = tempfile.mkdtemp(prefix="museai2bot-home2-")
+env2 = dict(os.environ, HOME=home2)
+r = subprocess.run([sys.executable, os.path.join(BIN, "install.py")],
+                   capture_output=True, text=True, env=env2)
+r2 = subprocess.run([sys.executable, os.path.join(BIN, "install.py")],
+                    capture_output=True, text=True, env=env2)
+check("install idempotent temp HOME",
+      json.loads(r.stdout)["ok"] and json.loads(r2.stdout)["ok"]
+      and json.loads(r2.stdout)["created"] == [])
 
 passed = sum(1 for _, ok in results if ok)
 print(f"\n{passed}/{len(results)} passed")

@@ -25,6 +25,7 @@ import time
 import urllib.error
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import queue as q  # noqa: E402
 from telegram import call  # noqa: E402
 
 STATE = os.path.expanduser("~/hooks/state/telegram-inbox")
@@ -130,6 +131,7 @@ def main():
     pairing = load_json(PAIRING_FILE, {"bound": None})
     bound = pairing.get("bound")
     settings = load_json(SETTINGS_FILE, {"voice": False})
+    recovery = q.recover(STATE)
 
     try:
         result = call(
@@ -158,10 +160,14 @@ def main():
         pass
 
     events = []
+    if recovery.get("recovered"):
+        events.append("recovered")
+    if recovery.get("quarantined"):
+        events.append("quarantined")
     queued = 0
     max_update_id = None
-    inbox_fh = open(INBOX_FILE, "a", encoding="utf-8")
-    os.chmod(INBOX_FILE, 0o600)
+    pending_entries = []
+    batch_seen = set()
     for update in sorted(updates, key=lambda u: u.get("update_id", 0)):
         update_id = update.get("update_id")
         if not isinstance(update_id, int) or update_id < offset:
@@ -232,8 +238,9 @@ def main():
             except Exception:
                 events.append("media_too_large_send_failed")
             continue
-        if update_id in queued_ids:
+        if update_id in queued_ids or update_id in batch_seen:
             continue
+        batch_seen.add(update_id)
         entry = {
             "update_id": update_id,
             "text": text if isinstance(text, str) else None,
@@ -242,17 +249,16 @@ def main():
             "date": msg.get("date"),
             "queued_at": int(time.time()),
         }
-        inbox_fh.write(json.dumps(entry, ensure_ascii=False) + "\n")
-        queued += 1
-        try:
-            action = "upload_photo" if kind == "photo" else "typing"
-            call("sendChatAction", {"chat_id": bound["chat_id"], "action": action},
-                 timeout=10)
-        except Exception:
-            events.append("typing_failed")
-    inbox_fh.flush()
-    os.fsync(inbox_fh.fileno())
-    inbox_fh.close()
+        pending_entries.append(entry)
+    if pending_entries:
+        queued = q.append_inbox(STATE, pending_entries)
+        if queued:
+            try:
+                call("sendChatAction",
+                     {"chat_id": bound["chat_id"], "action": "typing"},
+                     timeout=10)
+            except Exception:
+                events.append("typing_failed")
 
     if max_update_id is not None:
         tmp = OFFSET_FILE + ".tmp"
@@ -262,9 +268,13 @@ def main():
             os.fsync(fh.fileno())
         os.replace(tmp, OFFSET_FILE)
 
+    backlog = q.status(STATE)
+    wake = queued > 0 or (
+        backlog["backlog"] > 0 and backlog["active_claim"] == 0)
     print(json.dumps({
-        "decision": "wake" if queued else "silent",
+        "decision": "wake" if wake else "silent",
         "count": queued,
+        "backlog": backlog["backlog"],
         "seen": len(updates),
         "events": events,
     }))
