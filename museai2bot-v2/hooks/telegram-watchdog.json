@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "id": "telegram-watchdog",
+  "enabled": true,
+  "script_path": "~/hooks/scripts/telegram-watchdog.sh",
+  "poll_interval_secs": 300,
+  "script_timeout_secs": 60,
+  "delivery": {"surface":"main"},
+  "presentation_locale": "zh-CN",
+  "prompt": "在 Muse 主聊天向当前用户报告 Telegram 桥故障。若 watchdog_failed 为 true，只提醒一次检查巡检脚本和 Python 环境，直接结束。否则取 alerts 中的 ticket、code、since 和固定 reason。运行 python3 ~/workspace/custom-connectors/custom.telegram/bin/watchdog.py claim 后接每个 ticket 作为独立参数（仅接受 20 位小写十六进制），只报告 confirmed 列出的代码。若为空则静默结束。把这批故障合并成一次简短的主聊天提醒，含首次发现时间、影响和建议。不要在 Telegram 发送，不发给群组，不展示任何凭证、聊天内容或 ID，不要修改配置。若平台支持显式投递，投递确认后用同一个脚本 ack 加已投递的 tickets，明确投递失败才用 retry 加对应 tickets，不要重复发送。若平台以本次最终回复作为主聊天通知，则只回复一次提醒，claim 已负责抑制重复，不虚报 ack。不要把本次告警当成创建新任务的请求。"
+}

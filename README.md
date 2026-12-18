@@ -1,5 +1,17 @@
 # telegram-muse-control
 
+## Muse Telegram Bridge v2.4.2
+
+把这段话发给 Muse。它会检查已有配置，需要你操作时再一步步带你完成。无需上传 ZIP。
+
+> 帮我部署 GitHub 上的项目 https://github.com/qqqyyyhhh8-del/telegram-muse-control 到你自己的云电脑。按 main 分支的 museai2bot-v2/DEPLOY.md 执行，只安装这个目录的版本。把我当新手，先检查已有配置，保留原有数据，能自己做的直接做。需要我动手时，一次只教一步，给我能点的链接或能复制的命令，告诉我点哪里、看到什么算成功。等我操作后检查结果，再继续。没有 Bot 就带我从 @BotFather 创建，Token 只填安全授权框。带我完成配对，直到我在 Telegram 收到你的实际回复。私聊跑通后，再问我要不要开群聊和 Bot 互聊。
+
+[部署与群聊说明](museai2bot-v2/DEPLOY.md) · [纯文本提示词](museai2bot-v2/Muse一键部署提示词.txt)
+
+新版支持私聊、授权群聊中的原生 @ 提及、双 Bot 接话，以及每五分钟静默巡检和故障去重。下方是上游旧版说明，同一个 Bot 只运行一套轮询器。
+
+## Upstream version
+
 Control Muse entirely through a Telegram bot — no feature restrictions, in
 private chat and in groups. Muse reads your messages from the bot and replies
 on Telegram, in near-realtime.
