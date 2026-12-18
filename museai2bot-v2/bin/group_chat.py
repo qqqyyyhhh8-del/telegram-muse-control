@@ -43,11 +43,23 @@ def configure(state, chat, command, target, arg, api):
         if command == 'group_off':
             groups.pop(key, None)
             answer = '本群对话已关闭。'
+        elif command == 'group_on' and arg and not re.fullmatch(r'@?[a-zA-Z0-9_]{1,32}', arg):
+            answer = f'简称只能含英文字母、数字和下划线。用法 /group_on@{target} taffy'
         elif command == 'group_on':
             if groups.get(key, {}).get('id') != me['id']:
                 groups[key] = {'id': me['id'], 'generation': secrets.token_hex(8)}
-            groups[key]['name'] = target
-            answer = f'本群已开启。发 /ask@{target} 加问题，或直接回复我的消息。'
+            room = groups[key]
+            room['name'] = target
+            if arg:
+                alias = arg.removeprefix('@').lower()
+                if alias == target:
+                    room.pop('alias', None)
+                else:
+                    room['alias'] = alias
+            name = room.get('alias', target)
+            answer = f'本群已开启。可以发「@{name} 你好」，或直接回复我的消息。'
+            if not me.get('can_read_all_group_messages'):
+                answer += f' 若群隐私模式拦截普通消息，发 /ask@{target} 加问题。'
         elif key not in groups:
             answer = f'请先发送 /group_on@{target}'
         elif arg.lower() == 'off':
@@ -102,9 +114,11 @@ def receive(state, bound, uid, msg, api):
     elif not command:
         if text.startswith('/'):
             return
-        mention = re.match(rf"^@{re.escape(room['name'])}(?=\s|$)", text, re.I)
+        mention = re.match(r'^@([a-zA-Z0-9_]{1,32})(?=\s|$)', text)
         reply = msg.get('reply_to_message') or {}
         if mention:
+            if mention[1].lower() not in (room['name'], room.get('alias')):
+                return
             arg = text[mention.end():].strip()
         elif (reply.get('from') or {}).get('id') == room['id']:
             arg = text

@@ -176,6 +176,31 @@ class Dialog(unittest.TestCase):
         self.assertFalse(groups.finish(self.b, second, self.api)['sent'])
         self.assertFalse((self.b / 'history.jsonl').exists())
 
+    def test_owner_sets_group_alias_and_full_name_still_works(self):
+        self.open_rooms()
+        self.send(self.a, 3, '/group_on@AlphaBot taffy', {'id': 11})
+        self.send(self.a, 4, '/group_on@AlphaBot other', self.human)
+        self.send(self.a, 5, '@taffy 今天吃啥')
+        self.send(self.a, 6, '@AlphaBot 你好', {'id': 33})
+        self.send(self.a, 7, '@TAFFY 明天呢', {'id': 44})
+        self.send(self.a, 8, '@taffy 你好', self.beta)
+        self.send(self.a, 9, '@taffy 你好', {'id': 55}, chat=-201)
+        self.send(self.a, 10, '@taffy2 你好', {'id': 66}, reply_to_message={'from': self.alpha})
+        self.send(self.a, 11, '@taffy', {'id': 77})
+        entries = q.claim(self.a / 'groups')
+        self.assertEqual([e['text'] for e in entries], ['今天吃啥', '你好', '明天呢'])
+        self.assertTrue(all(e['mode'] == 'ask' for e in entries))
+        self.assertEqual(read(self.a / 'groups.json')['-200']['peer']['id'], 52)
+
+    def test_invalid_alias_does_not_open_room_and_can_clear_alias(self):
+        self.send(self.a, 1, '/group_on@AlphaBot a b', {'id': 11})
+        self.assertFalse(read(self.a / 'groups.json'))
+        self.send(self.a, 2, '/group_on@AlphaBot @Taffy', {'id': 11})
+        self.assertEqual(read(self.a / 'groups.json')['-200']['alias'], 'taffy')
+        self.send(self.a, 3, '/group_on@AlphaBot AlphaBot', {'id': 11})
+        self.send(self.a, 4, '@taffy 你好')
+        self.assertEqual(groups.tick(self.a)['decision'], 'silent')
+
     def test_group_topic_and_rate_limit(self):
         self.open_rooms()
         self.send(self.a, 7, '/ask@AlphaBot 问题', is_topic_message=True, message_thread_id=82)

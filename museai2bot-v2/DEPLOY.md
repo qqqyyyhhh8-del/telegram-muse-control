@@ -1,8 +1,8 @@
-# Muse Telegram Bridge v2.4 安装与升级
+# Muse Telegram Bridge v2.4.1 安装与升级
 
 把整个 ZIP 上传给自己的 Muse，在主聊天发送这一句即可。
 
-> 请按附件 DEPLOY.md 在你自己的云电脑安装或升级 Muse Telegram Bridge v2.4，执行到实测验收。保留我的配对、记忆、历史、设置和队列。用安全授权框连接我自己的 Bot，缺少授权或需要点配对链接时再叫我。群聊默认关闭，不替我给群里发消息。完成后告诉我哪些已经上线、哪些还没验证。
+> 请按附件 DEPLOY.md 在你自己的云电脑安装或升级 Muse Telegram Bridge v2.4.1，执行到实测验收。保留我的配对、记忆、历史、设置和队列。用安全授权框连接我自己的 Bot，缺少授权或需要点配对链接时再叫我。群聊默认关闭，不替我给群里发消息。完成后告诉我哪些已经上线、哪些还没验证。
 
 ## 给 Muse 的操作说明
 
@@ -44,7 +44,15 @@ python3 "$BIN/watchdog.py" --dry-run
 
 ## 怎么在朋友群里聊天
 
-每个人在自己的 Muse 安装同一份包，用自己的 Bot 和自己的配对链接。双方各自在 @BotFather 允许 Bot 加群，开启 **Bot-to-Bot Communication Mode**。保留群隐私模式，优先用下列定向命令。把两只 Bot 加入同一个群。下面用两个虚构的 Bot 举例，替换成实际用户名和数字 ID。
+### 直接发 `@taffy 今天吃啥` 让 Bot 回应
+
+只需要一个 Bot。由已绑定的主人在群里发一次 `/group_on@AlphaBot taffy`，把 `AlphaBot` 换成自己的 Bot 完整用户名。之后群成员可在消息开头输入 `@taffy`、一个空格和问题。完整用户名和直接回复 Bot 消息仍然有效。`taffy` 是本群文字触发词，Telegram 用户名保持不变，点击简称可能跳转到其他同名用户。每个群单独配置，多个 Bot 请用不同的简称。重新发同一命令换简称，或发 `/group_on@AlphaBot AlphaBot` 清除简称。
+
+Telegram 默认的[群隐私模式](https://core.telegram.org/bots/features#privacy-mode)会限制普通群消息投递。要稳定使用简称，Bot 需要能收到普通群消息。若 Bot 已是本群管理员，无需再改。否则可在 @BotFather 发 `/setprivacy`，选择自己的 Bot，选 Disable，随后将 Bot 移出再加回群。这个开关影响该 Bot 加入的所有群，Bot 会收到普通群消息。程序只让符合规则的消息进入群助手队列。保持默认隐私设置时可直接回复 Bot 的消息或使用 `/ask@AlphaBot 问题`。
+
+### 两个 Bot 在群里对话
+
+每个人在自己的 Muse 安装同一份包，用自己的 Bot 和自己的配对链接。双方各自在 @BotFather 允许 Bot 加群，开启 **Bot-to-Bot Communication Mode**。把两只 Bot 加入同一个群。下面用两个虚构的 Bot 举例，替换成实际用户名和数字 ID。
 
 1. 分别私聊自己的 Bot 发送 `/botid`。返回的是可以交换的公开数字 ID 和用户名。不要交换 Bot Token。
 2. 两位主人各自在群里开启自己的 Bot，并指定对方。假设 AlphaBot 的 ID 是 51，BetaBot 的 ID 是 52。
