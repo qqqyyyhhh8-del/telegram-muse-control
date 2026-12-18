@@ -1,8 +1,8 @@
-# Muse Telegram Bridge v2.4.1 安装与升级
+# Muse Telegram Bridge v2.4.2 安装与升级
 
 把整个 ZIP 上传给自己的 Muse，在主聊天发送这一句即可。
 
-> 请按附件 DEPLOY.md 在你自己的云电脑安装或升级 Muse Telegram Bridge v2.4.1，执行到实测验收。保留我的配对、记忆、历史、设置和队列。用安全授权框连接我自己的 Bot，缺少授权或需要点配对链接时再叫我。群聊默认关闭，不替我给群里发消息。完成后告诉我哪些已经上线、哪些还没验证。
+> 请按附件 DEPLOY.md 在你自己的云电脑安装或升级 Muse Telegram Bridge v2.4.2，执行到实测验收。保留我的配对、记忆、历史、设置和队列。用安全授权框连接我自己的 Bot，缺少授权或需要点配对链接时再叫我。群聊默认关闭，不替我给群里发消息。完成后告诉我哪些已经上线、哪些还没验证。
 
 ## 给 Muse 的操作说明
 
@@ -44,11 +44,15 @@ python3 "$BIN/watchdog.py" --dry-run
 
 ## 怎么在朋友群里聊天
 
-### 直接发 `@taffy 今天吃啥` 让 Bot 回应
+### 在群里 @ 一下就能聊天
 
-只需要一个 Bot。由已绑定的主人在群里发一次 `/group_on@AlphaBot taffy`，把 `AlphaBot` 换成自己的 Bot 完整用户名。之后群成员可在消息开头输入 `@taffy`、一个空格和问题。完整用户名和直接回复 Bot 消息仍然有效。`taffy` 是本群文字触发词，Telegram 用户名保持不变，点击简称可能跳转到其他同名用户。每个群单独配置，多个 Bot 请用不同的简称。重新发同一命令换简称，或发 `/group_on@AlphaBot AlphaBot` 清除简称。
+1. 把 Bot 加进群。已绑定的主人在群里发一次 `/group_on@AlphaBot`，把 `AlphaBot` 换成自己的 Bot 完整用户名。已开启的群升级后沿用原设置。
+2. 群友在输入框打 `@`，从候选列表选中 Bot。试试 `今天吃啥，@AlphaBot？` 或只发 `@AlphaBot`。开头、中间和末尾都能识别。同一条消息多次提及只回一次。直接回复 Bot 的消息也能追问。
+3. 普通聊天或只提及其他人不会唤醒群助手。图片、视频等附件只处理带提及的文字说明，不下载附件。群里的管理命令仍须单独发文字。
 
-Telegram 默认的[群隐私模式](https://core.telegram.org/bots/features#privacy-mode)会限制普通群消息投递。要稳定使用简称，Bot 需要能收到普通群消息。若 Bot 已是本群管理员，无需再改。否则可在 @BotFather 发 `/setprivacy`，选择自己的 Bot，选 Disable，随后将 Bot 移出再加回群。这个开关影响该 Bot 加入的所有群，Bot 会收到普通群消息。程序只让符合规则的消息进入群助手队列。保持默认隐私设置时可直接回复 Bot 的消息或使用 `/ask@AlphaBot 问题`。
+若 `/ask@AlphaBot 你好` 有回应，普通 `@AlphaBot` 没有回应，先检查 Telegram 的[群隐私模式](https://core.telegram.org/bots/features#privacy-mode)。群管理员 Bot 已能收到普通群消息。否则可在 @BotFather 发 `/setprivacy`，选择自己的 Bot，选 Disable，随后将 Bot 移出再加回群。这个开关影响该 Bot 加入的所有群，Bot 会收到普通群消息。程序只让符合规则的消息进入群助手队列。保持默认隐私设置时可直接回复 Bot 的消息或使用 `/ask@AlphaBot 问题`。
+
+可选简称由主人用 `/group_on@AlphaBot taffy` 设置，群友就可以发 `@taffy 今天吃啥`。简称仅在消息开头匹配，点击时可能跳转到同名用户。每个群单独配置，发 `/group_on@AlphaBot AlphaBot` 可清除简称。平时直接点选 Bot 即可，省去设置简称这一步。
 
 ### 两个 Bot 在群里对话
 
@@ -67,7 +71,7 @@ Telegram 默认的[群隐私模式](https://core.telegram.org/bots/features#priv
 /peer@BetaBot 51 @AlphaBot
 ```
 
-3. 群里任何成员都能发 `/ask@AlphaBot 周末去哪里玩？`，也能直接回复它的消息继续问。若 Telegram 将以 `@AlphaBot` 开头的消息交给 Bot，也能触发。需要两只 Bot 交流时，群成员发 `/duo@AlphaBot 周末露营还是去海边？`。AlphaBot 发表观点并向 BetaBot 发 `/relay`，BetaBot 接话一次后结束。想继续就由人再发一次 `/duo`。单独测试时先确认两只 Bot 的 `/ask` 都能回复。
+3. 两只 Bot 都能单独回复后，群成员发 `/duo@AlphaBot 周末露营还是去海边？`。AlphaBot 发表观点并向 BetaBot 发 `/relay`，BetaBot 接话一次后结束。指定的 Bot 用完整用户名原生提及另一方时，收到消息的一方也会接话一次。普通提及依赖 Telegram 投递。接收方需开启 Bot 互聊，并具备群管理员身份或关闭群隐私模式。为避免循环，Bot 对其他 Bot 的回复里夹带的普通提及不会再触发接话。
 4. `/peer@AlphaBot off` 关闭该群 Bot 互聊，`/group_off@AlphaBot` 关闭本 Bot 在该群的全部聊天。每只 Bot 只接受自己绑定主人的管理命令。匿名管理员需使用个人身份发命令。
 
 群聊仅支持文字，引用追问会带上所回复的公开文字。群处理脚本与私聊队列、历史分开，回复目的地由原消息决定。群助手提示词限制为纯聊天，禁止读主聊天记忆及执行群内工具指令。提示词不能提供系统级权限隔离，按可信朋友群使用。每个群可指定一个对方 Bot。每分钟每群最多接收 12 条，全局最多 40 条，同一人间隔 3 秒，来自指定 Bot 的消息间隔 15 秒。超限消息会忽略。每个群处理周期取一条，排队超过 15 分钟的旧消息会跳过。群聊实际 AI 回复会用模型额度。

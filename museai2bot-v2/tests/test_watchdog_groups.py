@@ -188,9 +188,85 @@ class Dialog(unittest.TestCase):
         self.send(self.a, 10, '@taffy2 你好', {'id': 66}, reply_to_message={'from': self.alpha})
         self.send(self.a, 11, '@taffy', {'id': 77})
         entries = q.claim(self.a / 'groups')
-        self.assertEqual([e['text'] for e in entries], ['今天吃啥', '你好', '明天呢'])
+        self.assertEqual([e['text'] for e in entries[:3]], ['今天吃啥', '你好', '明天呢'])
+        self.assertEqual([e['update_id'] for e in entries], [5, 6, 7, 11])
+        self.assertIn('打个招呼', entries[3]['text'])
         self.assertTrue(all(e['mode'] == 'ask' for e in entries))
         self.assertEqual(read(self.a / 'groups.json')['-200']['peer']['id'], 52)
+
+    def test_native_mentions_anywhere_use_utf16_and_wake_once(self):
+        self.open_rooms()
+        self.send(self.a, 3, '  🌞@BetaBot，@ALPHABOT你呢？@AlphaBot', entities=[
+            {'type': 'mention', 'offset': 4, 'length': 8},
+            {'type': 'mention', 'offset': 13, 'length': 9},
+            {'type': 'mention', 'offset': 25, 'length': 9}])
+        self.assertEqual(groups.claim(self.a), {'update_id': 3, 'mode': 'ask',
+                                               'text': '🌞@BetaBot，你呢？'})
+        groups.finish(self.a, {'update_id': 3, 'text': '我选海边。'}, self.api)
+        self.assertEqual(self.sent[0]['reply_parameters'], {'message_id': 99})
+        self.assertEqual(groups.tick(self.a)['decision'], 'silent')
+
+    def test_selected_user_id_beats_label_and_alias(self):
+        self.send(self.a, 1, '/group_on@AlphaBot taffy', {'id': 11})
+        self.send(self.a, 2, '@taffy 你好', entities=[
+            {'type': 'text_mention', 'offset': 0, 'length': 6, 'user': self.beta}])
+        self.send(self.a, 3, '嗨，塔菲🍬在吗', entities=[
+            {'type': 'text_mention', 'offset': 2, 'length': 4, 'user': self.alpha}])
+        self.assertEqual(groups.claim(self.a), {'update_id': 3, 'mode': 'ask', 'text': '嗨，在吗'})
+
+    def test_plain_chinese_with_no_spaces_and_short_alias_scope(self):
+        self.send(self.a, 1, '/group_on@AlphaBot taffy', {'id': 11})
+        self.send(self.a, 2, '我问问@taffy吧')
+        self.send(self.a, 3, '我问问@AlphaBot吧')
+        self.send(self.a, 4, '@taffy，醒了吗', {'id': 33},
+                  entities=[{'type': 'mention', 'offset': 0, 'length': 6}])
+        entries = q.claim(self.a / 'groups')
+        self.assertEqual([e['update_id'] for e in entries], [3, 4])
+        self.assertEqual(entries[0]['text'], '我问问吧')
+
+    def test_bare_mention_without_alias_works_in_topic(self):
+        self.send(self.a, 1, '/group_on@AlphaBot', {'id': 11})
+        self.send(self.a, 3, '@AlphaBot', entities=[{'type': 'mention', 'offset': 0, 'length': 9}],
+                  is_topic_message=True, message_thread_id=81)
+        ping = groups.claim(self.a)
+        self.assertIn('打个招呼', ping['text'])
+        groups.finish(self.a, dict(ping, text='我在，怎么啦？'), self.api)
+        self.assertEqual(self.sent[-1]['message_thread_id'], 81)
+        self.assertEqual(self.sent[-1]['chat_id'], -200)
+
+    def test_mentions_ignore_non_targets_code_email_and_bad_entities(self):
+        self.open_rooms()
+        self.send(self.a, 3, '@AlphaBot', entities=[{'type': 'code', 'offset': 0, 'length': 9}])
+        self.send(self.a, 4, '问问 @AlphaBot2，hello@AlphaBot.com')
+        self.send(self.a, 5, '🌞@AlphaBot', entities=[{'type': 'mention', 'offset': 1, 'length': 9}])
+        self.send(self.a, 6, '@AlphaBot', entities=[{'type': 'mention', 'offset': 0, 'length': 10}])
+        self.send(self.a, 7, '@AlphaBot', entities=[{'type': 'text_mention', 'offset': 0, 'length': 9}])
+        self.send(self.a, 8, '你好 @BetaBot', entities=[{'type': 'mention', 'offset': 3, 'length': 8}])
+        self.send(self.a, 9, '@AlphaBot', self.alpha, entities=[{'type': 'mention', 'offset': 0, 'length': 9}])
+        self.assertEqual(groups.tick(self.a)['decision'], 'silent')
+
+    def test_media_caption_only_passes_mentioned_text(self):
+        self.open_rooms()
+        self.send(self.a, 3, None, {'id': 11}, caption='/group_off@AlphaBot')
+        self.send(self.a, 4, None, caption='无关图片', photo=[{'file_id': 'ignored'}])
+        self.send(self.a, 5, None, caption='配个标题 @AlphaBot', photo=[{'file_id': 'ignored'}],
+                  caption_entities=[{'type': 'mention', 'offset': 5, 'length': 9}])
+        self.assertEqual(groups.claim(self.a), {'update_id': 5, 'mode': 'ask', 'text': '配个标题'})
+
+    def test_peer_native_mention_is_terminal_and_requires_identity(self):
+        self.open_rooms()
+        entities = [{'type': 'mention', 'offset': 0, 'length': 9}]
+        self.send(self.a, 3, '@AlphaBot 在吗', dict(self.beta, id=99), entities=entities)
+        self.send(self.a, 4, '@AlphaBot 在吗', dict(self.beta, username='FakeBot'), entities=entities)
+        self.send(self.a, 5, '@AlphaBot 在吗', self.beta, entities=entities,
+                  reply_to_message={'from': self.alpha})
+        self.send(self.a, 6, '@AlphaBot 在吗', self.beta, entities=entities)
+        ping = groups.claim(self.a)
+        self.assertEqual(ping, {'update_id': 6, 'text': '在吗', 'mode': 'relay'})
+        groups.finish(self.a, dict(ping, text='在啊，@BetaBot'), self.api)
+        self.assertNotIn('@BetaBot', self.sent[0]['text'])
+        self.send(self.b, 7, self.sent[0]['text'], self.alpha, reply_to_message={'from': self.beta})
+        self.assertEqual(groups.tick(self.b)['decision'], 'silent')
 
     def test_invalid_alias_does_not_open_room_and_can_clear_alias(self):
         self.send(self.a, 1, '/group_on@AlphaBot a b', {'id': 11})
@@ -239,7 +315,8 @@ class Dialog(unittest.TestCase):
         self.open_rooms()
         write(self.a / 'pairing.json', {'bound': self.owner})
         dm = {'chat': {'id': 11, 'type': 'private'}, 'from': {'id': 11}, 'text': 'secret'}
-        batch = [{'update_id': 3, 'message': self.msg('/ask@AlphaBot public')},
+        batch = [{'update_id': 3, 'message': self.msg('public @AlphaBot', entities=[
+                     {'type': 'mention', 'offset': 7, 'length': 9}])},
                  {'update_id': 4, 'message': dm}]
         fake = Mock(side_effect=[{'ok': True, 'result': batch}, {'ok': True},
                                  {'ok': False, 'error_code': 409}, TimeoutError(),

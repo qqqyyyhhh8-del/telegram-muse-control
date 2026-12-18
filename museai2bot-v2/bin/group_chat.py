@@ -15,6 +15,7 @@ from telegram import call
 STATE = Path.home() / 'hooks/state/telegram-inbox'
 BOT = r'[a-zA-Z0-9_]{5,32}'
 COMMAND = re.compile(rf'/(group_on|group_off|peer|ask|duo|relay)@({BOT})(?:\s+(.+))?', re.S | re.I)
+PLAIN_MENTION = re.compile(r'(?<![a-zA-Z0-9_@])@[a-zA-Z0-9_]{1,32}(?![a-zA-Z0-9_])')
 MAX_AGE = 900
 
 
@@ -56,8 +57,9 @@ def configure(state, chat, command, target, arg, api):
                     room.pop('alias', None)
                 else:
                     room['alias'] = alias
-            name = room.get('alias', target)
-            answer = f'本群已开启。可以发「@{name} 你好」，或直接回复我的消息。'
+            answer = f'本群已开启。在消息里提及 @{target} 或直接回复我就行。单独 @ 我也会回。'
+            if room.get('alias'):
+                answer += f" 也可以用 @{room['alias']} 开头。"
             if not me.get('can_read_all_group_messages'):
                 answer += f' 若群隐私模式拦截普通消息，发 /ask@{target} 加问题。'
         elif key not in groups:
@@ -76,17 +78,72 @@ def configure(state, chat, command, target, arg, api):
     request(api, 'sendMessage', {'chat_id': chat, 'text': answer})
 
 
+def mention_spans(text, entities):
+    """Yield Python text ranges and, for text_mention, the explicit user ID."""
+    if not entities:
+        for match in PLAIN_MENTION.finditer(text):
+            yield match.start(), match.end(), None
+        return
+
+    # Offsets refer to the original, untrimmed text in UTF-16 code units.
+    positions = {0: 0}
+    units = 0
+    for index, char in enumerate(text, 1):
+        units += 2 if ord(char) > 0xffff else 1
+        positions[units] = index
+    for entity in entities:
+        if not isinstance(entity, dict) or entity.get('type') not in ('mention', 'text_mention'):
+            continue
+        offset, length = entity.get('offset'), entity.get('length')
+        if type(offset) is not int or type(length) is not int or length <= 0:
+            continue
+        start, end = positions.get(offset), positions.get(offset + length)
+        if start is None or end is None:
+            continue
+        user_id = None
+        if entity['type'] == 'text_mention':
+            user = entity.get('user')
+            if not isinstance(user, dict) or type(user.get('id')) is not int:
+                continue
+            user_id = user['id']
+        yield start, end, user_id
+
+
+def mentioned_text(text, entities, room, *, from_bot=False):
+    """Remove only our mentions. A peer must use a native mention, never an alias."""
+    if from_bot and not entities:
+        return None
+    spans = []
+    for start, end, user_id in mention_spans(text, entities):
+        if user_id is not None:
+            ours = user_id == room['id']
+        else:
+            tag = text[start:end].lower()
+            ours = tag == '@' + room['name']
+            if not from_bot and room.get('alias') and not text[:start].strip():
+                ours = ours or tag == '@' + room['alias']
+        if ours:
+            spans.append((start, end))
+    if not spans:
+        return None
+    for start, end in sorted(set(spans), reverse=True):
+        text = text[:start] + text[end:]
+    return text.strip() or '（对方只提及了你，请简短地打个招呼。）'
+
+
 def receive(state, bound, uid, msg, api):
     state = Path(state)
     chat = msg['chat'].get('id')
     sender = msg.get('from') or {}
-    text = msg.get('text')
+    caption = msg.get('text') is None
+    raw = msg.get('caption') if caption else msg.get('text')
+    entities = msg.get('caption_entities' if caption else 'entities')
     if (not isinstance(chat, int) or chat >= 0 or not sender.get('id')
             or not msg.get('message_id') or msg.get('sender_chat')
-            or not isinstance(text, str) or not text.strip()):
+            or not isinstance(raw, str) or not raw.strip()):
         return
-    text = text.strip()
-    match = COMMAND.fullmatch(text)
+    text = raw.strip()
+    match = None if caption else COMMAND.fullmatch(text)
     command, target, arg = ('', '', '')
     if match:
         command, target = match[1].lower(), match[2].lower()
@@ -102,9 +159,16 @@ def receive(state, bound, uid, msg, api):
     peer = room.get('peer') or {}
     if not isinstance(peer, dict):
         return
+    reply = msg.get('reply_to_message') or {}
+    reply_author = reply.get('from') or {}
     if sender.get('is_bot'):
-        if (command != 'relay' or sender['id'] != peer.get('id') or
+        if (sender['id'] != peer.get('id') or
                 (sender.get('username') or '').lower() != peer.get('name')):
+            return
+        if not command and not text.startswith('/') and not reply_author.get('is_bot'):
+            arg = mentioned_text(raw, entities, room, from_bot=True)
+            command = 'relay'
+        if command != 'relay':
             return
     elif command == 'relay':
         return
@@ -114,18 +178,13 @@ def receive(state, bound, uid, msg, api):
     elif not command:
         if text.startswith('/'):
             return
-        mention = re.match(r'^@([a-zA-Z0-9_]{1,32})(?=\s|$)', text)
-        reply = msg.get('reply_to_message') or {}
-        if mention:
-            if mention[1].lower() not in (room['name'], room.get('alias')):
+        arg = mentioned_text(raw, entities, room)
+        if arg is None:
+            if caption or text.startswith('@') or reply_author.get('id') != room['id']:
                 return
-            arg = text[mention.end():].strip()
-        elif (reply.get('from') or {}).get('id') == room['id']:
             arg = text
             if reply.get('text'):
                 arg = f"上条公开回复：{reply['text'][:700]}\n追问：{arg}"
-        else:
-            return
         command = 'ask'
     if not arg:
         return
@@ -198,6 +257,10 @@ def finish(state, payload, api):
             text = re.sub(r'(?<!\w)/(?=\w)', '／', text[:1500])
             if entry['mode'] == 'duo':
                 text = f"/relay@{entry['peer']['name']} {entry['text'][:400]}\n我的看法：{text}"
+            elif entry['mode'] == 'relay':
+                # A terminal reply must not ping the other bot back.
+                text = re.sub(rf"@(?={re.escape(entry['peer']['name'])}(?![a-zA-Z0-9_]))",
+                              '＠', text, flags=re.I)
             params = {'chat_id': entry['chat'], 'text': text,
                       'reply_parameters': {'message_id': entry['message']},
                       'link_preview_options': {'is_disabled': True}}
